@@ -50,6 +50,8 @@ public class PerformanceWorkerAssignmentPlannerTest {
         assertEquals(workerPlan.getThreadGroups().size(), 1);
         assertEquals(workerPlan.getThreadGroups().get(0).getThreadGroupData().numThreads, 2);
         assertEquals(workerPlan.getThreadGroups().get(0).getVirtualUserIndexOffset(), 3);
+        assertEquals(workerPlan.getThreadGroups().get(0).getLoadCurve().numThreads, 5);
+        assertEquals(workerPlan.getThreadGroups().get(0).localTargetUsers(5), 2);
     }
 
     @Test

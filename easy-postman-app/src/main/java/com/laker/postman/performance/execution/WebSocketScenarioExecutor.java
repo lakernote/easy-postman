@@ -43,6 +43,7 @@ import java.util.function.Predicate;
 
 public class WebSocketScenarioExecutor {
     private static final long READ_IDLE_CHECK_INTERVAL_MS = 1000;
+    static final int MESSAGE_EVALUATION_LIMIT_BYTES = 1024 * 1024;
 
     public static final class Result {
         public final HttpResponse response;
@@ -163,6 +164,7 @@ public class WebSocketScenarioExecutor {
                 ? new BoundedTextAccumulator(0)
                 : null;
         AtomicReference<String> latestResponseBodyRef = new AtomicReference<>("");
+        AtomicBoolean latestResponseBodyTruncated = new AtomicBoolean(false);
         AtomicLong sampleEndTimeMs = new AtomicLong(0);
         AtomicLong sampleElapsedMs = new AtomicLong(-1);
         AtomicLong firstMessageLatencyMs = new AtomicLong(-1);
@@ -171,8 +173,13 @@ public class WebSocketScenarioExecutor {
         AtomicInteger matchedMessageCount = new AtomicInteger(0);
         AtomicInteger sentMessageCount = new AtomicInteger(0);
         List<TestResult> stepTestResults = new ArrayList<>();
+        // 匹配和断言的输入上限独立于展示预览上限，避免预览截断导致匹配/断言误判。
+        int messageEvaluationLimitBytes = Math.max(responseBodyPreviewLimitBytes, MESSAGE_EVALUATION_LIMIT_BYTES);
+        int responseBodyRetainLimitBytes = effectiveCapturePlan.evaluatesResponseBody()
+                ? messageEvaluationLimitBytes
+                : responseBodyPreviewLimitBytes;
         WebSocketReceivedMessageBuffer receivedMessages = new WebSocketReceivedMessageBuffer(
-                responseBodyPreviewLimitBytes,
+                messageEvaluationLimitBytes,
                 retainReadPayloads,
                 retainedReadMessageLimit
         );
@@ -194,7 +201,7 @@ public class WebSocketScenarioExecutor {
 
         class WebSocketSessionManager {
             private final List<WebSocketScenarioSession> sessions = new ArrayList<>();
-            private WebSocketScenarioSession currentSession;
+            private volatile WebSocketScenarioSession currentSession;
 
             WebSocketScenarioSession currentOpenSession() {
                 if (currentSession == null || currentSession.webSocket == null || currentSession.remoteClosed.get()) {
@@ -226,16 +233,17 @@ public class WebSocketScenarioExecutor {
 
                     @Override
                     public void onMessage(WebSocket webSocket, okio.ByteString bytes) {
-                        appendMessage(toHexPreview(bytes));
+                        appendMessage(toHexPreview(bytes, messageEvaluationLimitBytes));
                     }
 
                     private void appendMessage(String payload) {
                         String value = payload == null ? "" : payload;
                         lastMessageRef.set(headerPreview(value));
                         if (retainResponseBody) {
-                            latestResponseBodyRef.set(
-                                    WebSocketReceivedMessageBuffer.retainUtf8Prefix(value, responseBodyPreviewLimitBytes)
-                            );
+                            // 后置断言/脚本需要正文时按评估上限保留，展示预览由执行器在后处理之后统一裁剪。
+                            String retained = WebSocketReceivedMessageBuffer.retainUtf8Prefix(value, responseBodyRetainLimitBytes);
+                            latestResponseBodyRef.set(retained);
+                            latestResponseBodyTruncated.set(retained.length() < value.length());
                         }
                         if (responseBodySizeCounter != null) {
                             responseBodySizeCounter.append(value);
@@ -249,7 +257,8 @@ public class WebSocketScenarioExecutor {
                             realtimeMetrics.recordWebSocketFirstMessageLatency(session.metricsKey, latencyMs);
                         }
                         synchronized (messageLock) {
-                            if (keepReceivedMessages) {
+                            // 重连后旧连接迟到的消息不能被新连接的读取步骤消费。
+                            if (keepReceivedMessages && session == currentSession) {
                                 receivedMessages.add(value, receivedAtMs);
                             }
                             messageLock.notifyAll();
@@ -311,6 +320,11 @@ public class WebSocketScenarioExecutor {
                     }
                 };
 
+                // 必须在发起连接前切换，新连接的首条消息可能早于 openWebSocket 返回。
+                synchronized (messageLock) {
+                    receivedMessages.clear();
+                    currentSession = session;
+                }
                 RealtimeWebSocketConnection webSocket = httpTransport.openWebSocket(
                         req,
                         listener,
@@ -321,7 +335,6 @@ public class WebSocketScenarioExecutor {
                 );
                 session.webSocket = webSocket;
                 sessions.add(session);
-                currentSession = session;
                 activeWebSockets.add(webSocket);
                 recordStart(session);
 
@@ -536,6 +549,17 @@ public class WebSocketScenarioExecutor {
                                             case SINGLE_MESSAGE -> true;
                                             default -> matchesMessage(stepCfg, payload);
                                         };
+                                        boolean unjudgeable = message.truncated()
+                                                && (stepRequiresResponseBody
+                                                || (!match && WebSocketPerformanceData.usesMessageFilter(readMode)));
+                                        if (unjudgeable) {
+                                            failed.set(true);
+                                            errorRef.set(I18nUtil.getMessage(
+                                                    MessageKeys.PERFORMANCE_MSG_RESPONSE_BODY_TOO_LARGE_TO_EVALUATE,
+                                                    message.payloadUtf8Bytes(),
+                                                    receivedMessages.maxRetainedBytes()));
+                                            break;
+                                        }
                                         if (!match) {
                                             continue;
                                         }
@@ -563,7 +587,7 @@ public class WebSocketScenarioExecutor {
                                             break;
                                         }
                                     }
-                                    if (completed) {
+                                    if (completed || failed.get()) {
                                         break;
                                     }
                                     if (session.remoteClosed.get()) {
@@ -603,7 +627,7 @@ public class WebSocketScenarioExecutor {
                             stepResp.protocol = resp.protocol;
                             stepResp.headers = resp.headers;
                             if (stepRequiresResponseBody) {
-                                BoundedTextAccumulator stepBody = new BoundedTextAccumulator(responseBodyPreviewLimitBytes);
+                                BoundedTextAccumulator stepBody = new BoundedTextAccumulator(messageEvaluationLimitBytes);
                                 stepBody.append(stepAssertionPayload);
                                 stepResp.body = stepBody.value();
                                 stepResp.bodySize = stepBody.totalUtf8Bytes();
@@ -658,6 +682,7 @@ public class WebSocketScenarioExecutor {
         resp.costMs = elapsedMs;
         if (retainResponseBody) {
             resp.body = latestResponseBodyRef.get();
+            resp.bodyPreviewTruncated = latestResponseBodyTruncated.get();
         } else {
             resp.body = "";
         }
@@ -748,11 +773,14 @@ public class WebSocketScenarioExecutor {
         return value.substring(0, 1024) + "\n[truncated; total chars: " + value.length() + "]";
     }
 
-    private String toHexPreview(ByteString bytes) {
+    /**
+     * 十六进制文本按 limitBytes 截断；超限时追加说明使文本超过上限，接收缓冲据此标记截断。
+     */
+    static String toHexPreview(ByteString bytes, int limitBytes) {
         if (bytes == null || bytes.size() == 0) {
             return "";
         }
-        int byteLimit = Math.min(bytes.size(), Math.max(1, responseBodyPreviewLimitBytes / 2));
+        int byteLimit = Math.min(bytes.size(), Math.max(1, limitBytes / 2));
         StringBuilder builder = new StringBuilder(byteLimit * 2 + 80);
         for (int i = 0; i < byteLimit; i++) {
             int value = bytes.getByte(i) & 0xff;

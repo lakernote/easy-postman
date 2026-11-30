@@ -9,7 +9,6 @@ import com.laker.postman.performance.core.runtime.PerformanceRunHandle;
 import com.laker.postman.performance.core.worker.PerformanceWorkerResultDetail;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
@@ -19,7 +18,12 @@ import java.util.function.Supplier;
 public class PerformanceRunExecutionControl {
     private static final PerformanceStatsSnapshot EMPTY_STATS_SNAPSHOT = new PerformanceStatsCollector().snapshot();
 
-    private final AtomicBoolean running = new AtomicBoolean(true);
+    private static final int IDLE = 0;
+    private static final int RUNNING = 1;
+    private static final int STOPPED = 2;
+
+    // 运行与停止共用一个原子状态：STOPPED 是终态，任何 setRunning 都无法把它改回 RUNNING。
+    private final AtomicInteger state = new AtomicInteger(RUNNING);
     private final AtomicReference<PerformanceRunHandle> handle = new AtomicReference<>();
     private final AtomicInteger activeUsers = new AtomicInteger();
     private final AtomicInteger totalUsers = new AtomicInteger();
@@ -34,15 +38,27 @@ public class PerformanceRunExecutionControl {
     private final AtomicReference<IntSupplier> activeSseStreamsSupplier = new AtomicReference<>(() -> 0);
 
     public boolean isRunning() {
-        return running.get();
+        return state.get() == RUNNING;
     }
 
+    /**
+     * 停止是单向的：一旦收到 stop，后续启动流程再设置 running=true 也不会恢复运行。
+     */
     public void setRunning(boolean running) {
-        this.running.set(running);
+        int target = running ? RUNNING : IDLE;
+        state.getAndUpdate(current -> current == STOPPED ? STOPPED : target);
+    }
+
+    public boolean isStopRequested() {
+        return state.get() == STOPPED;
     }
 
     public void bind(PerformanceRunHandle runHandle) {
         handle.set(runHandle);
+        // stop 可能在 handle 绑定前到达，此时补发停止。
+        if (runHandle != null && isStopRequested()) {
+            runHandle.stop();
+        }
     }
 
     public void bindStatsCollector(PerformanceStatsCollector collector) {
@@ -123,7 +139,7 @@ public class PerformanceRunExecutionControl {
     }
 
     public void stop() {
-        running.set(false);
+        state.set(STOPPED);
         PerformanceRunHandle runHandle = handle.get();
         if (runHandle != null) {
             runHandle.stop();

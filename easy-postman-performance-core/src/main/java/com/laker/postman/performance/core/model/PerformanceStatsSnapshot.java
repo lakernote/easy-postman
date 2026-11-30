@@ -111,14 +111,26 @@ public final class PerformanceStatsSnapshot {
         }
     }
 
+    /**
+     * @param histogram 稀疏直方图：桶上界（毫秒）→ 样本数；集群合并时用它重新计算全局分位数，可为空
+     */
     public record DurationStats(
             long avg,
             long min,
             long max,
             long p90,
             long p95,
-            long p99
+            long p99,
+            java.util.Map<Long, Long> histogram
     ) {
+        public DurationStats {
+            histogram = histogram == null ? java.util.Map.of() : histogram;
+        }
+
+        public DurationStats(long avg, long min, long max, long p90, long p95, long p99) {
+            this(avg, min, max, p90, p95, p99, java.util.Map.of());
+        }
+
         public static DurationStats empty() {
             return new DurationStats(0, 0, 0, 0, 0, 0);
         }

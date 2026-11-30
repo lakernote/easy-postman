@@ -22,10 +22,22 @@ import java.util.Map;
 
 @Slf4j
 public class PerformancePlanStorage {
-    private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
+    /**
+     * 读写共用同一上限：超过上限的内容拒绝写入，避免“能保存、读不回”。
+     */
+    static final long MAX_FILE_SIZE = 50L * 1024 * 1024;
     private static final String DEFAULT_PLAN_ID = "default";
     private static final String DEFAULT_PLAN_NAME = "Test Plan";
     private final PerformanceCorePlanJsonStorage corePlanJsonStorage = new PerformanceCorePlanJsonStorage();
+    private final long maxFileSize;
+
+    public PerformancePlanStorage() {
+        this(MAX_FILE_SIZE);
+    }
+
+    PerformancePlanStorage(long maxFileSize) {
+        this.maxFileSize = maxFileSize;
+    }
 
     public void saveConfiguration(Path configPath, PerformancePlanConfiguration configuration) {
         PerformancePlanWorkspace workspace = readWorkspace(configPath, false);
@@ -36,20 +48,26 @@ public class PerformancePlanStorage {
         saveWorkspace(configPath, updatedWorkspace);
     }
 
-    public void saveWorkspace(Path configPath, PerformancePlanWorkspace workspace) {
-        saveWorkspace(configPath, workspace, false);
+    public boolean saveWorkspace(Path configPath, PerformancePlanWorkspace workspace) {
+        return saveWorkspace(configPath, workspace, false);
     }
 
     /**
      * @param force {@code false} 时内容与加载基准相同则不写盘，避免仅因切换/退出就重新生成被删除的文件或覆盖外部修改
      */
-    public void saveWorkspace(Path configPath, PerformancePlanWorkspace workspace, boolean force) {
+    public boolean saveWorkspace(Path configPath, PerformancePlanWorkspace workspace, boolean force) {
         if (configPath == null) {
-            return;
+            return true;
         }
         try {
-            ensureDirExists(configPath);
             String json = toJson(workspace);
+            long size = json.getBytes(StandardCharsets.UTF_8).length;
+            if (size > maxFileSize) {
+                log.error("Performance test config is too large ({} bytes, limit {} bytes), keeping the existing file",
+                        size, maxFileSize);
+                return false;
+            }
+            ensureDirExists(configPath);
             if (force) {
                 SafeFileUtil.writeStringAtomically(configPath, json);
             } else {
@@ -58,6 +76,7 @@ public class PerformancePlanStorage {
         } catch (IOException e) {
             log.error("Failed to save performance test config: {}", e.getMessage(), e);
         }
+        return true;
     }
 
     /**
@@ -100,7 +119,7 @@ public class PerformancePlanStorage {
         }
         File file = configPath.toFile();
         try {
-            if (file.isFile() && file.length() > MAX_FILE_SIZE) {
+            if (file.isFile() && file.length() > maxFileSize) {
                 log.warn("Config file is too large ({} bytes), ignoring it and keeping the file unchanged", file.length());
                 SafeFileUtil.backupUnreadable(configPath);
                 return null;

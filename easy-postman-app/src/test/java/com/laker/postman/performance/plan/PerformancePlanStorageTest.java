@@ -127,6 +127,29 @@ public class PerformancePlanStorageTest {
     }
 
     @Test
+    public void shouldRejectOversizedWorkspaceAndKeepExistingFile() throws Exception {
+        Path configPath = Files.createTempDirectory("performance-plan-storage-limit").resolve("performance_config.json");
+        PerformancePlanWorkspace small = PerformancePlanWorkspace.builder()
+                .activePlanId("plan-a")
+                .plans(List.of(savedPlan("plan-a", "Plan A", "https://example.test/a", false)))
+                .build();
+        new PerformancePlanStorage().saveWorkspace(configPath, small);
+        long limit = Files.size(configPath) + 64;
+        PerformancePlanStorage storage = new PerformancePlanStorage(limit);
+        String before = Files.readString(configPath, StandardCharsets.UTF_8);
+
+        PerformancePlanWorkspace large = PerformancePlanWorkspace.builder()
+                .activePlanId("plan-a")
+                .plans(List.of(savedPlan("plan-a", "Plan A", "https://example.test/" + "x".repeat(4096), false)))
+                .build();
+
+        assertFalse(storage.saveWorkspace(configPath, large, true));
+        assertEquals(Files.readString(configPath, StandardCharsets.UTF_8), before);
+        assertEquals(storage.loadWorkspace(configPath).getActivePlan().getName(), "Plan A");
+        assertTrue(storage.saveWorkspace(configPath, small, true));
+    }
+
+    @Test
     public void shouldPreserveOtherPlansWhenSavingActiveConfiguration() throws Exception {
         Path configPath = Files.createTempDirectory("performance-plan-storage-preserve").resolve("performance_config.json");
         PerformancePlanStorage storage = new PerformancePlanStorage();

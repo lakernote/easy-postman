@@ -94,6 +94,26 @@ public class PerformanceTrendWindowCollectorTest {
     }
 
     @Test
+    public void streamAverageDurationShouldOnlyCountCompletedSamplesNotActiveSessions() {
+        PerformanceRealtimeMetrics realtime = new PerformanceRealtimeMetrics();
+        realtime.reset(0);
+        realtime.recordSseSessionStart(new Object(), 0);
+        PerformanceRealtimeMetrics.Sample sample = realtime.drainWindow(5_000);
+        assertEquals(sample.sseActiveSessionDurationMs(), 5_000.0);
+
+        PerformanceTrendWindowCollector collector = new PerformanceTrendWindowCollector();
+        collector.record(new RequestResult(4_900, 5_000, true, "sse", PerformanceProtocol.SSE));
+        PerformanceTrendSnapshot withCompleted = collector.drainWindowSnapshot(1, 0, 1, 1_000, sample);
+        PerformanceTrendSnapshot activeOnly = collector.drainWindowSnapshot(1, 0, 1, 1_000, sample);
+
+        assertEquals(withCompleted.sse().samples(), 1);
+        assertEquals(withCompleted.sse().avgDurationMs(), 100.0);
+        assertEquals(activeOnly.sse().samples(), 0);
+        assertTrue(Double.isNaN(activeOnly.sse().avgDurationMs()));
+        assertEquals(activeOnly.activeSseStreams(), 1);
+    }
+
+    @Test
     public void recordShouldNotUseCollectorWideSynchronizedMethodLock() throws Exception {
         assertFalse(Modifier.isSynchronized(PerformanceTrendWindowCollector.class
                 .getDeclaredMethod("record", RequestResult.class)

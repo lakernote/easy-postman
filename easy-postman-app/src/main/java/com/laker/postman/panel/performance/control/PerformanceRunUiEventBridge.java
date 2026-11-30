@@ -41,7 +41,7 @@ public final class PerformanceRunUiEventBridge implements PerformanceRunListener
         }
         String detail = resolveDetail(error);
         if (error.isRecoverable()) {
-            String warning = I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_ITERATION_FAILED_CONTINUING, detail);
+            String warning = recoverableWarning(error, detail);
             SwingUtilities.invokeLater(() -> NotificationCenter.showWarning(warning));
             return;
         }
@@ -51,6 +51,14 @@ public final class PerformanceRunUiEventBridge implements PerformanceRunListener
                 I18nUtil.getMessage(MessageKeys.GENERAL_ERROR),
                 JOptionPane.ERROR_MESSAGE
         ));
+    }
+
+    public static String recoverableWarning(PerformanceRunError error, String detail) {
+        if (error != null && error.getDrainCancelledRequests() > 0) {
+            return I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_DRAIN_TIMEOUT_CANCELLED,
+                    error.getThreadGroupName(), error.getDrainCancelledRequests(), error.getDrainWaitSeconds());
+        }
+        return I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_ITERATION_FAILED_CONTINUING, detail);
     }
 
     private static String resolveDetail(PerformanceRunError error) {

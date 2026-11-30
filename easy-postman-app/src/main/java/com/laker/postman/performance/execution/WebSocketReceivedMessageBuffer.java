@@ -31,18 +31,29 @@ final class WebSocketReceivedMessageBuffer {
     void add(String payload, long receivedAtMs) {
         String retainedPayload = retainPayload ? retainUtf8Prefix(payload, maxRetainedBytes) : "";
         int messageBytes = retainPayload ? utf8Length(retainedPayload) : 0;
+        boolean truncated = retainPayload && payload != null && retainedPayload.length() < payload.length();
+        long payloadUtf8Bytes = truncated ? utf8Length(payload) : messageBytes;
         while (!messages.isEmpty()
                 && (messages.size() >= maxRetainedMessages
                 || retainedBytes.get() + messageBytes > maxRetainedBytes)) {
             Message removed = messages.removeFirst();
             retainedBytes.addAndGet(-removed.retainedUtf8Bytes());
         }
-        messages.addLast(new Message(retainedPayload, receivedAtMs, messageBytes));
+        messages.addLast(new Message(retainedPayload, receivedAtMs, messageBytes, truncated, payloadUtf8Bytes));
         retainedBytes.addAndGet(messageBytes);
     }
 
     boolean isEmpty() {
         return messages.isEmpty();
+    }
+
+    void clear() {
+        messages.clear();
+        retainedBytes.set(0);
+    }
+
+    int maxRetainedBytes() {
+        return maxRetainedBytes;
     }
 
     Message removeFirst() {
@@ -97,7 +108,11 @@ final class WebSocketReceivedMessageBuffer {
         return new CharSpan(1, 3);
     }
 
-    record Message(String payload, long receivedAtMs, int retainedUtf8Bytes) {
+    /**
+     * @param truncated        负载超过匹配/断言输入上限，只保留了 UTF-8 前缀
+     * @param payloadUtf8Bytes 原始负载字节数
+     */
+    record Message(String payload, long receivedAtMs, int retainedUtf8Bytes, boolean truncated, long payloadUtf8Bytes) {
     }
 
     private record CharSpan(int charCount, int utf8Bytes) {

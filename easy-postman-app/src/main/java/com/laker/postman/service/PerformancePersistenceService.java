@@ -7,6 +7,7 @@ import com.laker.postman.ioc.PreDestroy;
 import com.laker.postman.model.Workspace;
 import com.laker.postman.performance.plan.PerformancePlanConfiguration;
 import com.laker.postman.performance.plan.PerformancePlanStorage;
+import com.laker.postman.performance.plan.PerformancePlanTooLargeException;
 import com.laker.postman.performance.plan.PerformancePlanWorkspace;
 import lombok.extern.slf4j.Slf4j;
 
@@ -61,7 +62,7 @@ public class PerformancePersistenceService {
 
     public void saveWorkspace(PerformancePlanWorkspace workspace) {
         Path configPath = getConfigFilePath();
-        writeAndWait(() -> planStorage.saveWorkspace(configPath, workspace));
+        writeAndWait(() -> requireSaved(planStorage.saveWorkspace(configPath, workspace)));
     }
 
     /**
@@ -69,7 +70,7 @@ public class PerformancePersistenceService {
      */
     public void saveWorkspaceNow(PerformancePlanWorkspace workspace) {
         Path configPath = getConfigFilePath();
-        writeAndWait(() -> planStorage.saveWorkspace(configPath, workspace, true));
+        writeAndWait(() -> requireSaved(planStorage.saveWorkspace(configPath, workspace, true)));
     }
 
     public void rememberLoaded(PerformancePlanWorkspace workspace) {
@@ -78,8 +79,25 @@ public class PerformancePersistenceService {
     }
 
     public void saveWorkspaceAsync(PerformancePlanWorkspace workspace) {
+        saveWorkspaceAsync(workspace, null);
+    }
+
+    /**
+     * @param onTooLarge 计划超过存储上限、未写盘时在保存线程上回调；可为 null
+     */
+    public void saveWorkspaceAsync(PerformancePlanWorkspace workspace, Runnable onTooLarge) {
         Path configPath = getConfigFilePath();
-        saveExecutor.execute(() -> planStorage.saveWorkspace(configPath, workspace));
+        saveExecutor.execute(() -> {
+            if (!planStorage.saveWorkspace(configPath, workspace) && onTooLarge != null) {
+                onTooLarge.run();
+            }
+        });
+    }
+
+    private static void requireSaved(boolean saved) {
+        if (!saved) {
+            throw new PerformancePlanTooLargeException("Performance plan exceeds the storage size limit");
+        }
     }
 
     public PerformancePlanConfiguration loadConfiguration() {
@@ -107,6 +125,9 @@ public class PerformancePersistenceService {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while saving performance config", e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof PerformancePlanTooLargeException tooLarge) {
+                throw tooLarge;
+            }
             throw new IllegalStateException("Failed to save performance config", e.getCause());
         }
     }

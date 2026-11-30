@@ -199,6 +199,7 @@ public class PerformanceJsonReportMapper {
                 .p90(safeStats.p90())
                 .p95(safeStats.p95())
                 .p99(safeStats.p99())
+                .histogram(safeStats.histogram())
                 .build();
     }
 }

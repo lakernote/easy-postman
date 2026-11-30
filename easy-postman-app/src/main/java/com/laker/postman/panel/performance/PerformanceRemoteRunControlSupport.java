@@ -80,6 +80,8 @@ final class PerformanceRemoteRunControlSupport {
     private volatile RemoteRunState currentRun;
     private volatile int currentTotalUsers;
     private volatile long lastTrendSampleAtMs;
+    /** 本次运行是否拿到过 worker 窗口趋势；拿到过就不再用累计报表差分兜底，避免两种口径混用。 */
+    private volatile boolean workerTrendObserved;
     private volatile PerformanceJsonReport lastLiveReport;
 
     Thread startRun(PerformanceRunPlan runPlan,
@@ -102,6 +104,7 @@ final class PerformanceRemoteRunControlSupport {
         clearCachedPerformanceResultsAction.run();
         currentTotalUsers = 0;
         lastTrendSampleAtMs = 0L;
+        workerTrendObserved = false;
         lastLiveReport = null;
         trendWindowSampler.reset(0L);
         runUiController.initializeProgress(progressLabel, 0);
@@ -265,6 +268,19 @@ final class PerformanceRemoteRunControlSupport {
             boolean includeTrendSnapshot = shouldRequestStatusTrendSnapshot(System.currentTimeMillis(), false);
             RemoteProgressSnapshot progress = pollProgress(workers, runId, totalAssignedUsers, includeTrendSnapshot);
             updateRemoteProgress(progressLabel, limitLabel, progress);
+            if (progress.completedWorkers() == workers.size()
+                    && !includeTrendSnapshot
+                    && shouldRequestStatusTrendSnapshot(System.currentTimeMillis(), true)) {
+                // 结束时尽力补采最后一个窗口，避免尾部样本丢失；补采失败不能阻断最终报告收集。
+                try {
+                    progress = pollProgress(workers, runId, totalAssignedUsers, true);
+                    includeTrendSnapshot = true;
+                } catch (InterruptedException e) {
+                    throw e;
+                } catch (Exception e) {
+                    log.debug("最终趋势补采失败，继续收集最终结果: {}", e.getMessage());
+                }
+            }
             updateLiveViews(progress, includeTrendSnapshot);
             if (progress.completedWorkers() == workers.size()) {
                 return;
@@ -614,6 +630,11 @@ final class PerformanceRemoteRunControlSupport {
 
     private void updateTrendView(RemoteProgressSnapshot progress) {
         long now = System.currentTimeMillis();
+        if (progress.trendSnapshot() != null) {
+            workerTrendObserved = true;
+        } else if (workerTrendObserved) {
+            return;
+        }
         PerformanceTrendSnapshot trendSnapshot = progress.trendSnapshot() == null
                 ? trendWindowSampler.drainReportDelta(
                 progress.activeUsers(),
@@ -686,7 +707,8 @@ final class PerformanceRemoteRunControlSupport {
     }
 
     boolean shouldIncludeStatusTrend() {
-        return isTrendEnabled() && !isReportRealtimeEnabled();
+        // 实时报表开启时也读取 worker 窗口，趋势口径不随实时报表开关变化。
+        return isTrendEnabled();
     }
 
     private long trendSamplingIntervalMs() {

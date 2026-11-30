@@ -52,6 +52,7 @@ public final class PerformanceCoreExecutionEngine<C> implements PerformanceCoreR
                 this.runningSupplier,
                 () -> this.startTime,
                 this::cancelAllNetworkCalls,
+                this.networkControl::cancelOwnedBy,
                 this.virtualUsers,
                 iterationContextFactory,
                 iterationExecutor,

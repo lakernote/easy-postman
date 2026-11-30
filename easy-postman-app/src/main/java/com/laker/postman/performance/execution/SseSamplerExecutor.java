@@ -53,7 +53,9 @@ final class SseSamplerExecutor implements PerformanceProtocolSamplerExecutor {
                 cancelledChecker,
                 activeSseSources,
                 realtimeMetrics,
-                responseBodyPreviewLimitBytes(),
+                // 断言/提取器需要完整正文时按评估上限读取，结束后再由 PerformanceRequestExecutor 缩回预览上限。
+                PerformanceRequestExecutor.resolveResponseBodyReadLimitBytes(
+                        context.getCapturePlan(), responseBodyPreviewLimitBytes()),
                 retainResponseBody(context),
                 trackResponseBodySize(context),
                 baseClientProvider

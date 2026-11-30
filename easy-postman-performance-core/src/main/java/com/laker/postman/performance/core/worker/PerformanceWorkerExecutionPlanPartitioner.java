@@ -32,13 +32,17 @@ public class PerformanceWorkerExecutionPlanPartitioner {
                     adjustThreadGroupData(source.getThreadGroupData(), threadGroupAssignment.getVirtualUserCount()),
                     source.getCsvDataSetData(),
                     source.getElements(),
-                    threadGroupAssignment.getFirstVirtualUserIndex()
+                    threadGroupAssignment.getFirstVirtualUserIndex(),
+                    source.getThreadGroupData(),
+                    threadGroupAssignment.getVirtualUserCount(),
+                    PerformanceWorkerAssignmentPlanner.maxThreadCount(source.getThreadGroupData())
             ));
         }
         return new PerformanceTestPlan(groups);
     }
 
     private ThreadGroupData adjustThreadGroupData(ThreadGroupData source, int virtualUserCount) {
+        // 这里的缩放只用于本机总用户数/预期请求数统计；实际并发曲线由运行时按全局曲线分摊（localTargetUsers）。
         ThreadGroupData target = source == null
                 ? new ThreadGroupData()
                 : JsonUtil.deepCopy(source, ThreadGroupData.class);

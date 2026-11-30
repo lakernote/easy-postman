@@ -18,6 +18,7 @@ final class PerformanceWindowMetricsFactory {
         double sentRate = stepRate(stats.sentMessages(), stepIntervalMs);
         double receivedRate = stepRate(stats.receivedMessages(), stepIntervalMs);
         double matchedRate = stepRate(stats.matchedMessages(), stepIntervalMs);
+        // 平均耗时只统计窗口内已完成的样本；活跃连接时长不混入，避免出现“1 个样本 / 平均 5 秒”。
         double avgDuration = stats.avgDurationMs();
         double avgFirstMessageLatency = stats.avgFirstMessageLatencyMs();
 
@@ -26,16 +27,10 @@ final class PerformanceWindowMetricsFactory {
             receivedRate = realtimeMetrics.webSocketReceivedRate();
             matchedRate = realtimeMetrics.webSocketMatchedRate();
             avgFirstMessageLatency = realtimeMetrics.webSocketFirstMessageLatencyMs();
-            if (realtimeMetrics.webSocketActiveSessionDurationMs() > 0) {
-                avgDuration = realtimeMetrics.webSocketActiveSessionDurationMs();
-            }
         } else if (realtimeMetrics != null && protocol == PerformanceProtocol.SSE) {
             receivedRate = realtimeMetrics.sseReceivedRate();
             matchedRate = realtimeMetrics.sseMatchedRate();
             avgFirstMessageLatency = realtimeMetrics.sseFirstMessageLatencyMs();
-            if (realtimeMetrics.sseActiveSessionDurationMs() > 0) {
-                avgDuration = realtimeMetrics.sseActiveSessionDurationMs();
-            }
         } else if (protocol == PerformanceProtocol.WEBSOCKET || protocol == PerformanceProtocol.SSE) {
             // 没有实时计数器时，流式消息总量来自会话结束样本，按会话跨度分摊，避免结束瞬间尖峰。
             double sessionSeconds = stats.sampleSpanSeconds();
@@ -82,7 +77,7 @@ final class PerformanceWindowMetricsFactory {
                     0,
                     Double.NaN,
                     0,
-                    realtimeMetrics.webSocketActiveSessionDurationMs(),
+                    Double.NaN,
                     0,
                     0,
                     0,
@@ -98,7 +93,7 @@ final class PerformanceWindowMetricsFactory {
                     0,
                     Double.NaN,
                     0,
-                    realtimeMetrics.sseActiveSessionDurationMs(),
+                    Double.NaN,
                     0,
                     0,
                     0,

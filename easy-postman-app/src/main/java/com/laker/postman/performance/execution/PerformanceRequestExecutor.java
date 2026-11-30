@@ -189,6 +189,7 @@ public class PerformanceRequestExecutor {
         long requestStartTime = requestStopwatch.startWallTimeMs();
         long costMs = 0L;
         boolean interrupted = false;
+        boolean bodyTooLargeToEvaluate = false;
         HttpResponse resp = null;
         boolean sseRequest = PerformanceRequestProtocolResolver.isSseScenario(requestSampler);
         PerformanceProtocol protocol = PerformanceRequestProtocolResolver.resolvePerformanceProtocol(webSocketRequest, sseRequest);
@@ -240,11 +241,13 @@ public class PerformanceRequestExecutor {
                     errorMsg = CharSequenceUtil.blankToDefault(errorMsg, resp.body);
                 } else if (resp != null && resp.bodyPreviewTruncated && capturePlan.evaluatesResponseBody() && !interrupted) {
                     // Assertions/extractors would judge a partial body; report it instead of a misleading verdict.
+                    bodyTooLargeToEvaluate = true;
                     executionFailed = true;
                     errorMsg = CharSequenceUtil.blankToDefault(errorMsg, I18nUtil.getMessage(
                             MessageKeys.PERFORMANCE_MSG_RESPONSE_BODY_TOO_LARGE_TO_EVALUATE,
                             resp.bodySize,
-                            req.responseBodyPreviewLimitBytes
+                            resolveEvaluationLimitBytes(webSocketRequest, capturePlan,
+                                    executionConfig.responseBodyPreviewLimitBytes())
                     ));
                 }
                 if (!protocolResult.testResults().isEmpty()) {
@@ -267,22 +270,23 @@ public class PerformanceRequestExecutor {
                 costMs = requestStopwatch.elapsedMs();
             }
 
-            PerformanceRequestPostProcessResult postProcessResult = postProcessor.process(
-                    requestSampler,
-                    resp,
-                    sseRequest,
-                    webSocketRequest,
-                    scriptRuntime,
-                    errorMsg,
-                    executionFailed,
-                    testResults,
-                    capturePlan
-            );
-            errorMsg = postProcessResult.errorMsg();
-            executionFailed = postProcessResult.executionFailed();
-            if (!sseRequest && !webSocketRequest) {
-                retainResponseBodyPreview(resp, executionConfig.responseBodyPreviewLimitBytes());
+            // 正文超出评估上限时跳过提取器、断言和后置脚本，避免基于截断正文给出"通过"的结论。
+            if (!bodyTooLargeToEvaluate) {
+                PerformanceRequestPostProcessResult postProcessResult = postProcessor.process(
+                        requestSampler,
+                        resp,
+                        sseRequest,
+                        webSocketRequest,
+                        scriptRuntime,
+                        errorMsg,
+                        executionFailed,
+                        testResults,
+                        capturePlan
+                );
+                errorMsg = postProcessResult.errorMsg();
+                executionFailed = postProcessResult.executionFailed();
             }
+            retainResponseBodyPreview(resp, executionConfig.responseBodyPreviewLimitBytes());
         } else {
             costMs = requestStopwatch.elapsedMs();
         }
@@ -311,6 +315,17 @@ public class PerformanceRequestExecutor {
                 assertionNodes,
                 postscript
         );
+    }
+
+    static int resolveEvaluationLimitBytes(boolean webSocketRequest,
+                                           PerformanceResponseCapturePlan capturePlan,
+                                           int previewLimitBytes) {
+        if (webSocketRequest) {
+            return capturePlan != null && capturePlan.evaluatesResponseBody()
+                    ? Math.max(previewLimitBytes, WebSocketScenarioExecutor.MESSAGE_EVALUATION_LIMIT_BYTES)
+                    : previewLimitBytes;
+        }
+        return resolveResponseBodyReadLimitBytes(capturePlan, previewLimitBytes);
     }
 
     static int resolveResponseBodyReadLimitBytes(PerformanceResponseCapturePlan capturePlan, int previewLimitBytes) {

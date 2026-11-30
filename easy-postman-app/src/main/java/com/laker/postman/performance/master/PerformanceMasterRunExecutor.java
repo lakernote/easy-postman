@@ -24,6 +24,8 @@ import java.util.List;
 
 @Slf4j
 public class PerformanceMasterRunExecutor {
+    private static final int STOP_ATTEMPTS = 3;
+    private static final long STOP_RETRY_BACKOFF_MS = 200L;
     private final PerformanceWorkerAssignmentPlanner assignmentPlanner;
     private final PerformanceWorkerHttpClient workerClient;
     private final PerformanceWorkerReportCollector reportCollector;
@@ -66,12 +68,13 @@ public class PerformanceMasterRunExecutor {
             for (int i = 0; i < options.getWorkers().size(); i++) {
                 PerformanceWorkerEndpoint endpoint = options.getWorkers().get(i);
                 PerformanceWorkerAssignment assignment = assignments.get(i);
+                // 提交响应可能丢失但 worker 已接单，因此提交前就纳入清理范围。
+                submittedWorkers.add(endpoint);
                 workerClient.submitRun(endpoint, PerformanceWorkerRunRequest.builder()
                         .runId(runId)
                         .plan(runPlan)
                         .assignment(assignment)
                         .build(), timeoutUntil(deadline));
-                submittedWorkers.add(endpoint);
             }
 
             waitForWorkers(options, runId, deadline, masterStartTimeMs, listener);
@@ -238,11 +241,36 @@ public class PerformanceMasterRunExecutor {
                                       String runId,
                                       Exception cause) {
         for (PerformanceWorkerEndpoint endpoint : submittedWorkers) {
-            try {
-                workerClient.stop(endpoint, runId, PerformanceWorkerHttpClient.DEFAULT_REQUEST_TIMEOUT);
-            } catch (Exception stopEx) {
-                cause.addSuppressed(stopEx);
+            Exception lastFailure = null;
+            for (int attempt = 1; attempt <= STOP_ATTEMPTS; attempt++) {
+                try {
+                    workerClient.stop(endpoint, runId, PerformanceWorkerHttpClient.DEFAULT_REQUEST_TIMEOUT);
+                    lastFailure = null;
+                    break;
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    lastFailure = interrupted;
+                    break;
+                } catch (Exception stopEx) {
+                    lastFailure = stopEx;
+                    if (attempt < STOP_ATTEMPTS && !sleepBeforeStopRetry()) {
+                        break;
+                    }
+                }
             }
+            if (lastFailure != null) {
+                cause.addSuppressed(lastFailure);
+            }
+        }
+    }
+
+    private static boolean sleepBeforeStopRetry() {
+        try {
+            Thread.sleep(STOP_RETRY_BACKOFF_MS);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

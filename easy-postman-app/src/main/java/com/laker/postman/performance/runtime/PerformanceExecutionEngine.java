@@ -149,6 +149,11 @@ public final class PerformanceExecutionEngine {
                     public void cancelAll() {
                         PerformanceExecutionEngine.this.networkRuntime.cancelAll();
                     }
+
+                    @Override
+                    public void cancelOwnedBy(java.util.Collection<Thread> owners) {
+                        PerformanceExecutionEngine.this.networkRuntime.cancelOwnedBy(owners);
+                    }
                 },
                 virtualUsers,
                 realtimeMetrics,

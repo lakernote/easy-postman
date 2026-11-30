@@ -53,6 +53,14 @@ public class PerformanceWorkerServer implements AutoCloseable {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final CountDownLatch shutdownLatch = new CountDownLatch(1);
     private final Object runLock = new Object();
+    private static final int MAX_STOPPED_BEFORE_SUBMIT = 1024;
+    // 停止请求先于提交到达时记下 runId，拒绝同 ID 的迟到提交；只在 runLock 内访问。
+    private final Map<String, Long> stoppedBeforeSubmit = new java.util.LinkedHashMap<>(16, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > MAX_STOPPED_BEFORE_SUBMIT;
+        }
+    };
     private ExecutorService requestExecutor;
     private ExecutorService runExecutorService;
     private ScheduledExecutorService progressExecutor;
@@ -207,21 +215,23 @@ public class PerformanceWorkerServer implements AutoCloseable {
         // worker 只接收控制面 JSON；plan.assets 中的本地文件路径必须由用户提前放到本机同一路径。
         String runId;
         WorkerRunState state;
-        boolean busy;
+        String rejection = null;
         synchronized (runLock) {
             pruneCompletedRuns();
-            busy = hasActiveRun();
-            if (busy) {
-                runId = "";
+            runId = resolveRunId(request);
+            if (stoppedBeforeSubmit.containsKey(runId)) {
+                rejection = "Run was stopped before submission: " + runId;
+                state = null;
+            } else if (hasActiveRun()) {
+                rejection = "Worker is already running";
                 state = null;
             } else {
-                runId = resolveRunId(request);
                 state = new WorkerRunState(workerId());
                 runs.put(runId, state);
             }
         }
-        if (busy) {
-            write(exchange, 409, error("Worker is already running"));
+        if (rejection != null) {
+            write(exchange, 409, error(rejection));
             return;
         }
         PerformanceWorkerRunRequest effectiveRequest = requestWithRunId(request, runId);
@@ -273,7 +283,11 @@ public class PerformanceWorkerServer implements AutoCloseable {
 
     private void executeRun(String runId, PerformanceWorkerRunRequest request, WorkerRunState state) {
         state.startedAtMs = System.currentTimeMillis();
-        state.status = PerformanceRunStatus.RUNNING;
+        synchronized (state) {
+            if (!state.stopRequested) {
+                state.status = PerformanceRunStatus.RUNNING;
+            }
+        }
         notifyStarted(runId, state.workerId);
         try {
             PerformanceJsonReport report = runExecutor.execute(request, state.control);
@@ -336,23 +350,38 @@ public class PerformanceWorkerServer implements AutoCloseable {
     }
 
     private void handleRunStop(HttpExchange exchange, String runId) throws IOException {
-        pruneCompletedRuns();
-        WorkerRunState state = runs.get(runId);
+        WorkerRunState state;
+        synchronized (runLock) {
+            pruneCompletedRuns();
+            state = runs.get(runId);
+            if (state == null) {
+                stoppedBeforeSubmit.put(runId, System.currentTimeMillis());
+            }
+        }
         if (state == null) {
-            write(exchange, 404, error("Run not found: " + runId));
+            write(exchange, 200, jsonStorage.toJson(PerformanceWorkerRunStatusResponse.builder()
+                    .runId(runId)
+                    .workerId(workerId())
+                    .status(PerformanceRunStatus.STOPPED)
+                    .build()));
             return;
         }
-        state.stopRequested = true;
-        state.control.stop();
-        if (state.isActive()) {
-            state.status = PerformanceRunStatus.STOPPING;
+        synchronized (state) {
+            state.stopRequested = true;
+            if (state.isActive()) {
+                state.status = PerformanceRunStatus.STOPPING;
+            }
         }
+        state.control.stop();
         write(exchange, 200, jsonStorage.toJson(statusResponse(runId, state, false)));
     }
 
     private void pruneCompletedRuns() {
         long cutoff = System.currentTimeMillis() - options.getCompletedRunRetentionMs();
         runs.entrySet().removeIf(entry -> entry.getValue().isExpired(cutoff));
+        synchronized (runLock) {
+            stoppedBeforeSubmit.values().removeIf(stoppedAt -> stoppedAt < cutoff);
+        }
     }
 
     private String readBody(HttpExchange exchange) throws IOException {

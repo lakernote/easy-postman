@@ -190,6 +190,86 @@ public class WebSocketScenarioExecutorTest {
     }
 
     @Test
+    public void receivedMessageBufferShouldFlagTruncatedPayloadAndClear() {
+        WebSocketReceivedMessageBuffer buffer = new WebSocketReceivedMessageBuffer(4);
+
+        buffer.add("abcdef", 100);
+        WebSocketReceivedMessageBuffer.Message message = buffer.removeFirst();
+        assertEquals(message.payload(), "abcd");
+        assertTrue(message.truncated());
+        assertEquals(message.payloadUtf8Bytes(), 6L);
+
+        buffer.add("ab", 200);
+        assertFalse(buffer.removeFirst().truncated());
+
+        buffer.add("old", 300);
+        buffer.clear();
+        assertTrue(buffer.isEmpty());
+    }
+
+    @Test
+    public void filteredReadShouldMatchMessagesLargerThanPreviewLimit() throws Exception {
+        String payload = "x".repeat(200 * 1024) + "done";
+        PerformanceRequestExecutionResult result = executeUntilMatchRead(payload, "done");
+
+        assertFalse(result.executionFailed, result.errorMsg);
+    }
+
+    @Test
+    public void filteredReadShouldReportMessagesBeyondEvaluationLimitExplicitly() throws Exception {
+        String payload = "x".repeat(WebSocketScenarioExecutor.MESSAGE_EVALUATION_LIMIT_BYTES + 512 * 1024) + "done";
+        PerformanceRequestExecutionResult result = executeUntilMatchRead(payload, "done");
+
+        assertTrue(result.executionFailed);
+        assertEquals(result.errorMsg, I18nUtil.getMessage(
+                MessageKeys.PERFORMANCE_MSG_RESPONSE_BODY_TOO_LARGE_TO_EVALUATE,
+                (long) payload.length(),
+                WebSocketScenarioExecutor.MESSAGE_EVALUATION_LIMIT_BYTES));
+    }
+
+    private static PerformanceRequestExecutionResult executeUntilMatchRead(String serverMessage, String filter) throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+                @Override
+                public void onOpen(WebSocket webSocket, Response response) {
+                    webSocket.send(serverMessage);
+                }
+            }));
+            server.start();
+
+            HttpRequestItem item = new HttpRequestItem();
+            item.setId("ws-large-message-test");
+            item.setName("WS Large Message Test");
+            item.setProtocol(RequestItemProtocolEnum.WEBSOCKET);
+            item.setMethod("GET");
+            item.setUrl(server.url("/socket").toString().replaceFirst("^http", "ws"));
+
+            PerformanceTestPlanNode requestNode = new PerformanceTestPlanNode(
+                    new PerformanceTreeNode("request", NodeType.REQUEST, item)
+            );
+            addConnectStep(requestNode, new WebSocketPerformanceData());
+            PerformanceTreeNode readStep = new PerformanceTreeNode("read", NodeType.WS_READ);
+            readStep.webSocketPerformanceData = new WebSocketPerformanceData();
+            readStep.webSocketPerformanceData.completionMode = WebSocketPerformanceData.CompletionMode.UNTIL_MATCH;
+            readStep.webSocketPerformanceData.messageFilter = filter;
+            readStep.webSocketPerformanceData.firstMessageTimeoutMs = 3000;
+            requestNode.add(new PerformanceTestPlanNode(readStep));
+            addCloseStep(requestNode);
+
+            PerformanceRequestExecutor executor = new PerformanceRequestExecutor(
+                    () -> true,
+                    throwable -> false,
+                    ConcurrentHashMap.newKeySet(),
+                    ConcurrentHashMap.newKeySet()
+            );
+            return executor.execute(
+                    PerformanceTestPlanCompiler.compileRequestSampler(requestNode),
+                    new ExecutionVariableContext()
+            );
+        }
+    }
+
+    @Test
     public void shouldFailSingleReadWhenNoMessageArrivesBeforeTimeout() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().withWebSocketUpgrade(new ClosingWebSocketListener() {

@@ -2,22 +2,28 @@ package com.laker.postman.performance.core.runtime;
 
 import com.laker.postman.performance.core.plan.PerformanceTestPlan;
 import com.laker.postman.performance.core.plan.PerformanceThreadGroupPlan;
+import com.laker.postman.performance.core.threadgroup.SpikePhaseDurations;
 import com.laker.postman.performance.core.threadgroup.ThreadGroupData;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -41,12 +47,12 @@ public final class PerformanceCoreThreadGroupRunner<C> {
     private final BooleanSupplier runningSupplier;
     private final LongSupplier startTimeSupplier;
     private final Runnable cancellationAction;
+    private final Consumer<Collection<Thread>> workerCancellationAction;
     private final PerformanceVirtualUserCoordinator virtualUsers;
     private final IterationContextFactory<C> iterationContextFactory;
     private final IterationExecutor<C> iterationExecutor;
     private final Supplier<PerformanceCoreResultSink> resultSinkSupplier;
     private final AtomicLong progressSequence = new AtomicLong(0L);
-    private final AtomicBoolean drainTimedOut = new AtomicBoolean(false);
     private final AtomicLong lastIterationFailureLogTime = new AtomicLong(0L);
     private final AtomicLong suppressedIterationFailures = new AtomicLong(0L);
     private final AtomicBoolean iterationFailureReported = new AtomicBoolean(false);
@@ -58,8 +64,24 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                                             IterationContextFactory<C> iterationContextFactory,
                                             IterationExecutor<C> iterationExecutor,
                                             Supplier<PerformanceCoreResultSink> resultSinkSupplier) {
-        BooleanSupplier resolvedRunningSupplier = runningSupplier == null ? () -> false : runningSupplier;
-        this.runningSupplier = () -> resolvedRunningSupplier.getAsBoolean() && !drainTimedOut.get();
+        this(runningSupplier, startTimeSupplier, cancellationAction, null, virtualUsers,
+                iterationContextFactory, iterationExecutor, resultSinkSupplier);
+    }
+
+    /**
+     * @param workerCancellationAction 线程组排空超时时，只取消这些线程持有的网络连接；其他线程组不受影响
+     */
+    public PerformanceCoreThreadGroupRunner(BooleanSupplier runningSupplier,
+                                            LongSupplier startTimeSupplier,
+                                            Runnable cancellationAction,
+                                            Consumer<Collection<Thread>> workerCancellationAction,
+                                            PerformanceVirtualUserCoordinator virtualUsers,
+                                            IterationContextFactory<C> iterationContextFactory,
+                                            IterationExecutor<C> iterationExecutor,
+                                            Supplier<PerformanceCoreResultSink> resultSinkSupplier) {
+        this.runningSupplier = runningSupplier == null ? () -> false : runningSupplier;
+        this.workerCancellationAction = workerCancellationAction == null ? threads -> {
+        } : workerCancellationAction;
         this.startTimeSupplier = startTimeSupplier == null ? System::currentTimeMillis : startTimeSupplier;
         this.cancellationAction = cancellationAction == null ? () -> {
         } : cancellationAction;
@@ -71,7 +93,6 @@ public final class PerformanceCoreThreadGroupRunner<C> {
     }
 
     public void run(PerformanceTestPlan plan, int totalThreads) {
-        drainTimedOut.set(false);
         resetIterationFailureState();
         virtualUsers.startAcceptingSamples();
         if (!runningSupplier.getAsBoolean() || plan == null) {
@@ -100,13 +121,19 @@ public final class PerformanceCoreThreadGroupRunner<C> {
             threadGroupData = new ThreadGroupData();
         }
         threadGroupData.normalize();
+        ThreadGroupData loadCurve = groupPlan.getLoadCurve();
+        if (loadCurve == null) {
+            loadCurve = threadGroupData;
+        }
+        loadCurve.normalize();
+        IntUnaryOperator share = groupPlan::localTargetUsers;
         AtomicInteger groupVirtualUserCounter = new AtomicInteger(0);
         BiConsumer<Integer, Integer> progressUpdater = this::publishProgress;
         switch (threadGroupData.threadMode) {
             case FIXED -> runFixedThreads(groupPlan, threadGroupData, progressUpdater, totalThreads, groupVirtualUserCounter);
-            case RAMP_UP -> runRampUpThreads(groupPlan, threadGroupData, progressUpdater, totalThreads, groupVirtualUserCounter);
-            case SPIKE -> runSpikeThreads(groupPlan, threadGroupData, progressUpdater, totalThreads, groupVirtualUserCounter);
-            case STAIRS -> runStairsThreads(groupPlan, threadGroupData, progressUpdater, totalThreads, groupVirtualUserCounter);
+            case RAMP_UP -> runRampUpThreads(groupPlan, loadCurve, share, progressUpdater, totalThreads, groupVirtualUserCounter);
+            case SPIKE -> runSpikeThreads(groupPlan, loadCurve, share, progressUpdater, totalThreads, groupVirtualUserCounter);
+            case STAIRS -> runStairsThreads(groupPlan, loadCurve, share, progressUpdater, totalThreads, groupVirtualUserCounter);
         }
     }
 
@@ -120,9 +147,10 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         boolean useTime = tg.useTime;
         int durationSeconds = tg.duration;
 
+        Set<Thread> workers = ConcurrentHashMap.newKeySet();
         ExecutorService executor = Executors.newFixedThreadPool(
                 numThreads,
-                PerformanceThreadFactory.daemonFactory("PerformanceFixedWorker")
+                trackingFactory("PerformanceFixedWorker", workers)
         );
         long threadGroupStartTime = System.currentTimeMillis();
         long endTime = useTime ? (threadGroupStartTime + (durationSeconds * 1000L)) : Long.MAX_VALUE;
@@ -157,7 +185,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
 
             if (!terminated || !runningSupplier.getAsBoolean()) {
                 log.warn("线程池未能在预期时间内完成，强制关闭剩余线程");
-                markDrainTimedOut(terminated);
+                cancelDrainingWorkers(groupPlan, tg.maxInFlightWaitSeconds, terminated, workers);
                 List<Runnable> pendingTasks = executor.shutdownNow();
                 log.debug("已取消 {} 个待执行任务", pendingTasks.size());
                 if (!executor.awaitTermination(3, TimeUnit.SECONDS)) {
@@ -192,6 +220,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
 
     private void runRampUpThreads(PerformanceThreadGroupPlan groupPlan,
                                   ThreadGroupData tg,
+                                  IntUnaryOperator share,
                                   BiConsumer<Integer, Integer> progressUpdater,
                                   int totalThreads,
                                   AtomicInteger groupVirtualUserCounter) {
@@ -205,8 +234,9 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                 1,
                 PerformanceThreadFactory.daemonFactory("PerformanceRampScheduler")
         );
+        Set<Thread> workers = ConcurrentHashMap.newKeySet();
         ExecutorService executor = Executors.newCachedThreadPool(
-                PerformanceThreadFactory.daemonFactory("PerformanceRampWorker")
+                trackingFactory("PerformanceRampWorker", workers)
         );
         AtomicInteger activeWorkerThreads = new AtomicInteger(0);
 
@@ -225,7 +255,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
 
             if (currentSecond <= rampUpTime) {
                 int targetThreads = startThreads + (int) (threadsPerSecond * currentSecond);
-                targetThreads = Math.min(targetThreads, endThreads);
+                targetThreads = share.applyAsInt(Math.min(targetThreads, endThreads));
 
                 while (runningSupplier.getAsBoolean()) {
                     int current = activeWorkerThreads.get();
@@ -264,7 +294,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
             boolean executorTerminated = executor.awaitTermination(tg.maxInFlightWaitSeconds, TimeUnit.SECONDS);
             if (!executorTerminated || !runningSupplier.getAsBoolean()) {
                 log.warn("递增模式执行器未能正常终止，强制关闭");
-                markDrainTimedOut(executorTerminated);
+                cancelDrainingWorkers(groupPlan, tg.maxInFlightWaitSeconds, executorTerminated, workers);
                 executor.shutdownNow();
                 if (!executor.awaitTermination(3, TimeUnit.SECONDS)) {
                     log.warn("递增模式部分线程在强制关闭后仍未终止");
@@ -280,6 +310,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
 
     private void runSpikeThreads(PerformanceThreadGroupPlan groupPlan,
                                  ThreadGroupData tg,
+                                 IntUnaryOperator share,
                                  BiConsumer<Integer, Integer> progressUpdater,
                                  int totalThreads,
                                  AtomicInteger groupVirtualUserCounter) {
@@ -297,12 +328,10 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         AtomicInteger activeWorkerThreads = new AtomicInteger(0);
         ConcurrentHashMap<Thread, Long> threadEndTimes = new ConcurrentHashMap<>();
 
-        SpikePhaseDurations phases = calculateSpikePhaseDurations(rampUpTime, holdTime, rampDownTime, totalTime);
-        int adjustedRampUpTime = phases.rampUpSeconds();
-        int adjustedHoldTime = phases.holdSeconds();
-        int adjustedRampDownTime = phases.rampDownSeconds();
+        SpikePhaseDurations phases = SpikePhaseDurations.resolve(rampUpTime, holdTime, rampDownTime, totalTime);
 
-        for (int i = 0; i < minThreads; i++) {
+        int initialThreads = share.applyAsInt(minThreads);
+        for (int i = 0; i < initialThreads; i++) {
             if (!runningSupplier.getAsBoolean()) {
                 return;
             }
@@ -331,29 +360,12 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                 return;
             }
 
-            int targetThreads;
-
-            if (adjustedRampUpTime > 0 && elapsedSeconds < adjustedRampUpTime) {
-                double progress = (double) elapsedSeconds / adjustedRampUpTime;
-                targetThreads = minThreads + (int) (progress * (maxThreads - minThreads));
-                adjustSpikeThreadCount(groupPlan, tg, activeWorkerThreads, targetThreads, totalTime, progressUpdater, totalThreads,
-                        groupVirtualUserCounter, threadEndTimes);
-            } else if (adjustedHoldTime > 0 && elapsedSeconds < adjustedRampUpTime + adjustedHoldTime) {
-                targetThreads = maxThreads;
-                adjustSpikeThreadCount(groupPlan, tg, activeWorkerThreads, targetThreads, totalTime, progressUpdater, totalThreads,
-                        groupVirtualUserCounter, threadEndTimes);
-            } else {
-                double progress = adjustedRampDownTime <= 0
-                        ? 1.0
-                        : (double) (elapsedSeconds - adjustedRampUpTime - adjustedHoldTime) / adjustedRampDownTime;
-                targetThreads = maxThreads - (int) (progress * (maxThreads - minThreads));
-                targetThreads = Math.max(targetThreads, minThreads);
-                adjustSpikeThreadCount(groupPlan, tg, activeWorkerThreads, targetThreads, totalTime, progressUpdater, totalThreads,
-                        groupVirtualUserCounter, threadEndTimes);
-            }
+            int targetThreads = phases.targetThreadsAt(elapsedSeconds, minThreads, maxThreads);
+            adjustSpikeThreadCount(groupPlan, tg, activeWorkerThreads, share.applyAsInt(targetThreads), totalTime, progressUpdater, totalThreads,
+                    groupVirtualUserCounter, threadEndTimes);
 
             updateProgress(progressUpdater, totalThreads);
-        }, 1, 1, TimeUnit.SECONDS);
+        }, 0, 1, TimeUnit.SECONDS);
 
         try {
             boolean schedulerTerminated = scheduler.awaitTermination(totalTime + 10L, TimeUnit.SECONDS);
@@ -362,7 +374,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                 scheduler.shutdownNow();
             }
 
-            awaitWindowedWorkers("尖刺模式", threadEndTimes.keySet(), tg.maxInFlightWaitSeconds);
+            awaitWindowedWorkers("尖刺模式", groupPlan, threadEndTimes.keySet(), tg.maxInFlightWaitSeconds);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             scheduler.shutdownNow();
@@ -377,6 +389,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
 
     private void runStairsThreads(PerformanceThreadGroupPlan groupPlan,
                                   ThreadGroupData tg,
+                                  IntUnaryOperator share,
                                   BiConsumer<Integer, Integer> progressUpdater,
                                   int totalThreads,
                                   AtomicInteger groupVirtualUserCounter) {
@@ -396,7 +409,8 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         AtomicInteger currentStair = new AtomicInteger(0);
         AtomicLong lastStairChangeTime = new AtomicLong(System.currentTimeMillis());
 
-        for (int i = 0; i < startThreads; i++) {
+        int initialThreads = share.applyAsInt(startThreads);
+        for (int i = 0; i < initialThreads; i++) {
             if (!runningSupplier.getAsBoolean()) {
                 return;
             }
@@ -440,7 +454,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                 targetThreads = Math.min(targetThreads, endThreads);
             }
 
-            adjustStairsThreadCount(groupPlan, activeWorkerThreads, targetThreads, totalTime, progressUpdater, totalThreads,
+            adjustStairsThreadCount(groupPlan, activeWorkerThreads, share.applyAsInt(targetThreads), totalTime, progressUpdater, totalThreads,
                     groupVirtualUserCounter, threadEndTimes);
             updateProgress(progressUpdater, totalThreads);
         }, 1, 1, TimeUnit.SECONDS);
@@ -452,7 +466,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
                 scheduler.shutdownNow();
             }
 
-            awaitWindowedWorkers("阶梯模式", threadEndTimes.keySet(), tg.maxInFlightWaitSeconds);
+            awaitWindowedWorkers("阶梯模式", groupPlan, threadEndTimes.keySet(), tg.maxInFlightWaitSeconds);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             scheduler.shutdownNow();
@@ -599,106 +613,12 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         return Math.max(1, (threadRange + safeStep - 1) / safeStep);
     }
 
-    record SpikePhaseDurations(int rampUpSeconds, int holdSeconds, int rampDownSeconds) {
-    }
-
-    static SpikePhaseDurations calculateSpikePhaseDurations(int rampUpTime,
-                                                            int holdTime,
-                                                            int rampDownTime,
-                                                            int totalTime) {
-        int safeTotalTime = Math.max(1, totalTime);
-        int[] weights = {
-                Math.max(0, rampUpTime),
-                Math.max(0, holdTime),
-                Math.max(0, rampDownTime)
-        };
-        int positivePhaseCount = 0;
-        long totalWeight = 0L;
-        for (int weight : weights) {
-            if (weight > 0) {
-                positivePhaseCount++;
-                totalWeight += weight;
-            }
-        }
-        if (positivePhaseCount == 0) {
-            return new SpikePhaseDurations(0, 0, safeTotalTime);
-        }
-
-        int[] seconds = new int[weights.length];
-        if (safeTotalTime < positivePhaseCount) {
-            for (int i = 0; i < safeTotalTime; i++) {
-                seconds[largestUnassignedWeightIndex(weights, seconds)] = 1;
-            }
-            return new SpikePhaseDurations(seconds[0], seconds[1], seconds[2]);
-        }
-
-        int remainingSeconds = safeTotalTime;
-        for (int i = 0; i < weights.length; i++) {
-            if (weights[i] > 0) {
-                seconds[i] = 1;
-                remainingSeconds--;
-            }
-        }
-        if (remainingSeconds <= 0) {
-            return new SpikePhaseDurations(seconds[0], seconds[1], seconds[2]);
-        }
-
-        long[] remainders = new long[weights.length];
-        int assignedSeconds = 0;
-        for (int i = 0; i < weights.length; i++) {
-            if (weights[i] <= 0) {
-                continue;
-            }
-            long scaledSeconds = (long) remainingSeconds * weights[i];
-            int wholeSeconds = (int) (scaledSeconds / totalWeight);
-            seconds[i] += wholeSeconds;
-            assignedSeconds += wholeSeconds;
-            remainders[i] = scaledSeconds % totalWeight;
-        }
-        while (assignedSeconds < remainingSeconds) {
-            int index = largestRemainderIndex(remainders, weights);
-            seconds[index]++;
-            remainders[index] = -1L;
-            assignedSeconds++;
-        }
-        return new SpikePhaseDurations(seconds[0], seconds[1], seconds[2]);
-    }
-
-    private static int largestUnassignedWeightIndex(int[] weights, int[] seconds) {
-        int selectedIndex = 0;
-        int selectedWeight = Integer.MIN_VALUE;
-        for (int i = 0; i < weights.length; i++) {
-            if (seconds[i] == 0 && weights[i] > selectedWeight) {
-                selectedIndex = i;
-                selectedWeight = weights[i];
-            }
-        }
-        return selectedIndex;
-    }
-
-    private static int largestRemainderIndex(long[] remainders, int[] weights) {
-        int selectedIndex = 0;
-        long selectedRemainder = Long.MIN_VALUE;
-        int selectedWeight = Integer.MIN_VALUE;
-        for (int i = 0; i < remainders.length; i++) {
-            if (weights[i] <= 0) {
-                continue;
-            }
-            if (remainders[i] > selectedRemainder
-                    || remainders[i] == selectedRemainder && weights[i] > selectedWeight) {
-                selectedIndex = i;
-                selectedRemainder = remainders[i];
-                selectedWeight = weights[i];
-            }
-        }
-        return selectedIndex;
-    }
-
     private static boolean isOpenEndedWorker(ConcurrentHashMap<Thread, Long> threadEndTimes, Thread thread) {
         return Long.valueOf(Long.MAX_VALUE).equals(threadEndTimes.get(thread));
     }
 
     private void awaitWindowedWorkers(String modeName,
+                                      PerformanceThreadGroupPlan groupPlan,
                                       Iterable<Thread> workers,
                                       int maxWaitSeconds) throws InterruptedException {
         List<Thread> snapshot = new ArrayList<>();
@@ -721,7 +641,7 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         }
 
         log.warn("{}仍有 {} 个请求未在 {} 秒内完成，将强制取消", modeName, unfinished.size(), maxWaitSeconds);
-        markDrainTimedOut(false);
+        cancelDrainingWorkers(groupPlan, maxWaitSeconds, false, unfinished);
         unfinished.forEach(Thread::interrupt);
         long cleanupDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(3L);
         for (Thread worker : unfinished) {
@@ -732,12 +652,42 @@ public final class PerformanceCoreThreadGroupRunner<C> {
         }
     }
 
-    private void markDrainTimedOut(boolean terminated) {
-        boolean timedOut = !terminated && runningSupplier.getAsBoolean();
-        if (timedOut && drainTimedOut.compareAndSet(false, true)) {
-            virtualUsers.stopAcceptingSamples();
-            cancellationAction.run();
+    /**
+     * 排空超时只影响本线程组：取消本组线程持有的连接并中断线程（类似 JMeter 按线程中断 sampler），
+     * 其他线程组继续按各自时间窗口运行。整场停止由 runningSupplier 和 cancellationAction 负责。
+     */
+    private void cancelDrainingWorkers(PerformanceThreadGroupPlan groupPlan,
+                                       int maxWaitSeconds,
+                                       boolean terminated,
+                                       Collection<Thread> workers) {
+        if (terminated || !runningSupplier.getAsBoolean()) {
+            return;
         }
+        List<Thread> alive = workers.stream().filter(Thread::isAlive).toList();
+        if (alive.isEmpty()) {
+            return;
+        }
+        workerCancellationAction.accept(alive);
+        alive.forEach(Thread::interrupt);
+        // 被取消的在途样本不进统计；显式上报，避免报告静默显示 SUCCESS。
+        String groupName = groupPlan == null ? "" : groupPlan.getName();
+        publishError(PerformanceRunError.builder()
+                .message(String.format("Thread group '%s': %d in-flight requests cancelled after %ds drain timeout",
+                        groupName, alive.size(), maxWaitSeconds))
+                .recoverable(true)
+                .threadGroupName(groupName)
+                .drainCancelledRequests(alive.size())
+                .drainWaitSeconds(maxWaitSeconds)
+                .build());
+    }
+
+    private static ThreadFactory trackingFactory(String namePrefix, Set<Thread> createdThreads) {
+        ThreadFactory delegate = PerformanceThreadFactory.daemonFactory(namePrefix);
+        return task -> {
+            Thread thread = delegate.newThread(task);
+            createdThreads.add(thread);
+            return thread;
+        };
     }
 
     private void runTaskIteration(PerformanceThreadGroupPlan groupPlan, int iterationCount) {

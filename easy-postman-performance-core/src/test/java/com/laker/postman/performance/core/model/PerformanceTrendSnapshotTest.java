@@ -161,10 +161,10 @@ public class PerformanceTrendSnapshotTest {
         assertEquals(snapshot.webSocket().sentRate(), 3.0);
         assertEquals(snapshot.webSocket().receivedRate(), 2.0);
         assertEquals(snapshot.webSocket().avgFirstMessageLatencyMs(), 120.0);
-        assertEquals(snapshot.webSocket().avgDurationMs(), 4_000.0);
+        assertTrue(Double.isNaN(snapshot.webSocket().avgDurationMs()), "active sessions must not count as completed duration");
         assertEquals(snapshot.sse().receivedRate(), 4.0);
         assertEquals(snapshot.sse().matchedRate(), 1.0);
         assertEquals(snapshot.sse().avgFirstMessageLatencyMs(), 80.0);
-        assertEquals(snapshot.sse().avgDurationMs(), 5_000.0);
+        assertTrue(Double.isNaN(snapshot.sse().avgDurationMs()), "active sessions must not count as completed duration");
     }
 }

@@ -24,6 +24,12 @@ public interface PerformanceNetworkRuntime extends HttpCallTracker, HttpBaseClie
 
     void cancelAll();
 
+    /**
+     * 只取消由这些线程发起的连接；默认实现不做处理。
+     */
+    default void cancelOwnedBy(java.util.Collection<Thread> owners) {
+    }
+
     default void endRun() {
     }
 }

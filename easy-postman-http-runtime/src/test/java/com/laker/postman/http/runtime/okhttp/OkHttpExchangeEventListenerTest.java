@@ -357,6 +357,26 @@ public class OkHttpExchangeEventListenerTest {
     }
 
     @Test
+    public void sentBytesShouldAccumulateAcrossRedirectHopsInSameCall() {
+        PreparedRequest preparedRequest = new PreparedRequest();
+        preparedRequest.captureProfile = HttpCaptureProfile.COLLECTION_DIAGNOSTIC;
+        OkHttpExchangeEventListener listener = new OkHttpExchangeEventListener(preparedRequest);
+        Request first = new Request.Builder().url("https://example.test/a").header("X-Hop", "1").build();
+        Request second = new Request.Builder().url("https://example.test/b").header("X-Hop", "2").build();
+
+        listener.requestHeadersEnd(null, first);
+        listener.requestBodyEnd(null, 4_096L);
+        listener.requestHeadersEnd(null, second);
+        listener.requestBodyEnd(null, 4_096L);
+
+        HttpEventInfo info = HttpExchangeTraceSupport.resolveFromRequest(preparedRequest);
+        long headerBytes = first.headers().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                + second.headers().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        assertEquals(info.getBodyBytesSent(), 8_192L);
+        assertEquals(info.getHeaderBytesSent(), headerBytes);
+    }
+
+    @Test
     public void shouldOmitEmptyRequestBodyAndDirectProxyLogsWhileRetainingMetrics() {
         PreparedRequest preparedRequest = new PreparedRequest();
         preparedRequest.captureProfile = HttpCaptureProfile.COLLECTION_DIAGNOSTIC;

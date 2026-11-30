@@ -2,15 +2,18 @@ package com.laker.postman.performance.execution;
 
 import com.laker.postman.http.runtime.model.PreparedRequest;
 import com.laker.postman.http.runtime.okhttp.HttpClientRuntimeConfig;
+import okhttp3.Call;
 import okhttp3.Cookie;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
+import okhttp3.Request;
 import org.testng.annotations.Test;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.assertNotSame;
 import static org.testng.Assert.assertSame;
@@ -27,6 +30,26 @@ public class DefaultPerformanceNetworkRuntimeTest {
 
         assertEquals(client.dispatcher().getMaxRequests(), 13);
         assertEquals(client.dispatcher().getMaxRequestsPerHost(), 17);
+    }
+
+    @Test
+    public void shouldCancelOnlyCallsOwnedByGivenThreads() throws Exception {
+        DefaultPerformanceNetworkRuntime runtime = new DefaultPerformanceNetworkRuntime();
+        OkHttpClient client = new OkHttpClient();
+        Call ownedCall = client.newCall(new Request.Builder().url("http://example.test/a").build());
+        Call otherCall = client.newCall(new Request.Builder().url("http://example.test/b").build());
+        Thread owner = new Thread(() -> runtime.onCallStarted(ownedCall));
+        Thread other = new Thread(() -> runtime.onCallStarted(otherCall));
+        owner.start();
+        other.start();
+        owner.join();
+        other.join();
+
+        runtime.cancelOwnedBy(List.of(owner));
+
+        assertTrue(ownedCall.isCanceled());
+        assertFalse(otherCall.isCanceled());
+        assertEquals(runtime.activeHttpCallCount(), 2);
     }
 
     @Test

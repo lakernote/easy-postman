@@ -44,6 +44,7 @@ import com.laker.postman.performance.plan.PerformancePlanConfiguration;
 import com.laker.postman.performance.plan.PerformancePlanDocument;
 import com.laker.postman.performance.plan.PerformancePlanImportResult;
 import com.laker.postman.performance.plan.PerformancePlanImportService;
+import com.laker.postman.performance.plan.PerformancePlanTooLargeException;
 import com.laker.postman.performance.plan.PerformancePlanWorkspace;
 import com.laker.postman.performance.plan.PerformanceRemoteWorkerSettings;
 import com.laker.postman.performance.plan.PerformanceRunPlanFactory;
@@ -835,9 +836,29 @@ public class PerformancePanel extends UiSingletonPanel {
                 .build();
     }
 
-    private void persistCurrentWorkspaceSync() {
-        if (persistenceService != null) {
+    /**
+     * @return 是否已写入磁盘；超限时已提示用户，调用方不应再提示成功。
+     */
+    private boolean persistCurrentWorkspaceSync() {
+        if (persistenceService == null) {
+            return true;
+        }
+        try {
             persistenceService.saveWorkspace(currentWorkspaceSnapshot());
+            return true;
+        } catch (PerformancePlanTooLargeException e) {
+            notifySaveTooLarge();
+            return false;
+        }
+    }
+
+    private static void notifySaveTooLarge() {
+        Runnable notify = () -> NotificationCenter.showError(
+                I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_SAVE_TOO_LARGE));
+        if (SwingUtilities.isEventDispatchThread()) {
+            notify.run();
+        } else {
+            SwingUtilities.invokeLater(notify);
         }
     }
 
@@ -1017,7 +1038,12 @@ public class PerformancePanel extends UiSingletonPanel {
 
         saveAllPropertyPanelData();
 
-        persistenceService.saveWorkspaceNow(currentWorkspaceSnapshot());
+        try {
+            persistenceService.saveWorkspaceNow(currentWorkspaceSnapshot());
+        } catch (PerformancePlanTooLargeException e) {
+            notifySaveTooLarge();
+            return;
+        }
         NotificationCenter.showSuccess(I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_SAVE_SUCCESS));
     }
 
@@ -1063,7 +1089,9 @@ public class PerformancePanel extends UiSingletonPanel {
                 return;
             }
             loadActivePlanIntoUi();
-            persistCurrentWorkspaceSync();
+            if (!persistCurrentWorkspaceSync()) {
+                return;
+            }
             NotificationCenter.showSuccess(I18nUtil.getMessage(
                     MessageKeys.PERFORMANCE_PLAN_IMPORT_SUCCESS,
                     importedCount
@@ -1315,7 +1343,7 @@ public class PerformancePanel extends UiSingletonPanel {
             // 保存所有属性面板数据到树节点
             saveAllPropertyPanelData();
             syncTrendAvailableProtocols();
-            persistenceService.saveWorkspaceAsync(currentWorkspaceSnapshot());
+            persistenceService.saveWorkspaceAsync(currentWorkspaceSnapshot(), PerformancePanel::notifySaveTooLarge);
         } catch (Exception e) {
             log.error("Failed to save performance config", e);
         }
@@ -1333,6 +1361,8 @@ public class PerformancePanel extends UiSingletonPanel {
             propertyPanelSupport.forceCommitAllSpinners();
             saveAllPropertyPanelData();
             persistenceService.saveWorkspace(currentWorkspaceSnapshot());
+        } catch (PerformancePlanTooLargeException e) {
+            notifySaveTooLarge();
         } catch (Exception e) {
             log.error("Failed to save performance config", e);
         }

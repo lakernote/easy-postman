@@ -227,7 +227,28 @@ public class PerformanceJsonReportJsonStorage {
         json.put("p90", safeDuration.getP90());
         json.put("p95", safeDuration.getP95());
         json.put("p99", safeDuration.getP99());
+        if (!safeDuration.getHistogram().isEmpty()) {
+            Map<String, Object> histogram = new LinkedHashMap<>();
+            safeDuration.getHistogram().forEach((upperBound, count) -> histogram.put(String.valueOf(upperBound), count));
+            json.put("histogram", histogram);
+        }
         return json;
+    }
+
+    private Map<Long, Long> readHistogram(Object value) {
+        Map<Long, Long> histogram = new LinkedHashMap<>();
+        objectMap(value).forEach((key, count) -> {
+            try {
+                long upperBound = Long.parseLong(key.trim());
+                long parsedCount = count instanceof Number number
+                        ? number.longValue()
+                        : Long.parseLong(String.valueOf(count).trim());
+                histogram.put(upperBound, parsedCount);
+            } catch (NumberFormatException ignored) {
+                // 忽略非法桶，按旧报告（无直方图）兼容处理。
+            }
+        });
+        return histogram;
     }
 
     private PerformanceJsonReportDuration readDuration(Map<String, Object> json) {
@@ -238,6 +259,7 @@ public class PerformanceJsonReportJsonStorage {
                 .p90(longValue(json, "p90", 0))
                 .p95(longValue(json, "p95", 0))
                 .p99(longValue(json, "p99", 0))
+                .histogram(readHistogram(json.get("histogram")))
                 .build();
     }
 

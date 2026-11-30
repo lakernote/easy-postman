@@ -57,6 +57,10 @@ final class BoundedTextAccumulator {
                 + ", retained bytes: " + retainedUtf8Bytes + "]";
     }
 
+    synchronized String retainedValue() {
+        return retained.toString();
+    }
+
     synchronized long totalUtf8Bytes() {
         return totalUtf8Bytes;
     }

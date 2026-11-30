@@ -12,12 +12,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
@@ -125,6 +126,7 @@ public class PerformanceCoreThreadGroupRunnerTest {
 
     @Test(timeOut = 5000)
     public void shouldCancelInFlightIterationAfterConfiguredWait() {
+        AtomicInteger globalCancellations = new AtomicInteger();
         AtomicInteger cancellations = new AtomicInteger();
         AtomicInteger executions = new AtomicInteger();
         CountDownLatch iterationStarted = new CountDownLatch(1);
@@ -132,7 +134,8 @@ public class PerformanceCoreThreadGroupRunnerTest {
         PerformanceCoreThreadGroupRunner<String> runner = new PerformanceCoreThreadGroupRunner<>(
                 () -> true,
                 System::currentTimeMillis,
-                cancellations::incrementAndGet,
+                globalCancellations::incrementAndGet,
+                threads -> cancellations.incrementAndGet(),
                 new PerformanceVirtualUserCoordinator(),
                 (groupPlan, iterationCount) -> "ctx",
                 (groupPlan, iterationContext) -> {
@@ -153,6 +156,7 @@ public class PerformanceCoreThreadGroupRunnerTest {
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
         assertEquals(iterationStarted.getCount(), 0L);
         assertEquals(cancellations.get(), 1);
+        assertEquals(globalCancellations.get(), 0, "a group drain timeout must not cancel the whole run");
         assertTrue(elapsedMs >= 1_800L, "must honor duration plus configured completion wait");
         assertTrue(elapsedMs < 4_500L, "must not retain the previous hard-coded five-second wait");
 
@@ -161,39 +165,61 @@ public class PerformanceCoreThreadGroupRunnerTest {
         assertEquals(executions.get(), 2, "a drain timeout must not prevent the next run");
     }
 
-    @Test(timeOut = 5000)
-    public void shouldStopAllThreadGroupsWhenOneDrainTimesOut() {
-        AtomicBoolean longGroupFinished = new AtomicBoolean(false);
-        AtomicBoolean cancellationObservedLongGroupFinished = new AtomicBoolean(false);
+    @Test(timeOut = 8000)
+    public void shouldOnlyCancelTimedOutGroupAndKeepOtherGroupsRunning() {
+        AtomicInteger globalCancellations = new AtomicInteger();
+        List<Thread> cancelledThreads = new CopyOnWriteArrayList<>();
+        Set<Thread> shortGroupThreads = ConcurrentHashMap.newKeySet();
+        AtomicLong lastLongIterationAt = new AtomicLong();
         CountDownLatch neverReleased = new CountDownLatch(1);
+        List<PerformanceRunError> errors = new CopyOnWriteArrayList<>();
         PerformanceCoreThreadGroupRunner<String> runner = new PerformanceCoreThreadGroupRunner<>(
                 () -> true,
                 System::currentTimeMillis,
-                () -> cancellationObservedLongGroupFinished.set(longGroupFinished.get()),
+                globalCancellations::incrementAndGet,
+                cancelledThreads::addAll,
                 new PerformanceVirtualUserCoordinator(),
                 (groupPlan, iterationCount) -> "ctx",
                 (groupPlan, iterationContext) -> {
                     try {
                         if ("short".equals(groupPlan.getName())) {
+                            shortGroupThreads.add(Thread.currentThread());
                             neverReleased.await();
                         } else {
-                            Thread.sleep(2_200L);
-                            longGroupFinished.set(true);
+                            lastLongIterationAt.set(System.nanoTime());
+                            Thread.sleep(100L);
                         }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
                 },
-                noopSink()
+                () -> new PerformanceCoreResultSink() {
+                    @Override
+                    public void onError(PerformanceRunError error) {
+                        errors.add(error);
+                    }
+                }
         );
+        long startNanos = System.nanoTime();
 
         runner.run(new PerformanceTestPlan(List.of(
-                timedFixedGroup("short", 1),
-                timedFixedGroup("long", 2)
+                timedFixedGroup("short", 1, 1),
+                timedFixedGroup("long", 4, 1)
         )), 2);
 
-        assertTrue(longGroupFinished.get());
-        assertFalse(cancellationObservedLongGroupFinished.get());
+        long longGroupActiveMs = TimeUnit.NANOSECONDS.toMillis(lastLongIterationAt.get() - startNanos);
+        assertTrue(longGroupActiveMs >= 3_500L,
+                "long group must keep running after the short group drain timeout, ran " + longGroupActiveMs + "ms");
+        assertEquals(globalCancellations.get(), 0);
+        assertFalse(cancelledThreads.isEmpty());
+        assertTrue(shortGroupThreads.containsAll(cancelledThreads), "only the short group's workers may be cancelled");
+        assertEquals(errors.size(), 1, "drain cancellation must be reported instead of ending silently");
+        PerformanceRunError error = errors.get(0);
+        assertTrue(error.isRecoverable());
+        assertEquals(error.getThreadGroupName(), "short");
+        assertEquals(error.getDrainCancelledRequests(), cancelledThreads.size());
+        assertEquals(error.getDrainWaitSeconds(), 1);
+        assertTrue(error.getMessage().contains("short"));
     }
 
     @Test(timeOut = 3000)
@@ -362,8 +388,8 @@ public class PerformanceCoreThreadGroupRunnerTest {
 
     @Test
     public void spikePhaseDurationsShouldKeepPositiveConfiguredPhasesWhenPossible() {
-        PerformanceCoreThreadGroupRunner.SpikePhaseDurations phases =
-                PerformanceCoreThreadGroupRunner.calculateSpikePhaseDurations(20, 15, 20, 3);
+        com.laker.postman.performance.core.threadgroup.SpikePhaseDurations phases =
+                com.laker.postman.performance.core.threadgroup.SpikePhaseDurations.resolve(20, 15, 20, 3);
 
         assertEquals(phases.rampUpSeconds(), 1);
         assertEquals(phases.holdSeconds(), 1);
@@ -372,13 +398,62 @@ public class PerformanceCoreThreadGroupRunnerTest {
 
     @Test
     public void spikePhaseDurationsShouldFitShortDurationWithoutNegativeValues() {
-        PerformanceCoreThreadGroupRunner.SpikePhaseDurations phases =
-                PerformanceCoreThreadGroupRunner.calculateSpikePhaseDurations(20, 15, 20, 1);
+        com.laker.postman.performance.core.threadgroup.SpikePhaseDurations phases =
+                com.laker.postman.performance.core.threadgroup.SpikePhaseDurations.resolve(20, 15, 20, 1);
 
         assertEquals(phases.rampUpSeconds() + phases.holdSeconds() + phases.rampDownSeconds(), 1);
         assertTrue(phases.rampUpSeconds() >= 0);
         assertTrue(phases.holdSeconds() >= 0);
         assertTrue(phases.rampDownSeconds() >= 0);
+    }
+
+    @Test(timeOut = 8000)
+    public void spikeShouldReachPeakForOneSecondHoldBeforeFirstScheduledSecond() {
+        PerformanceVirtualUserCoordinator virtualUsers = new PerformanceVirtualUserCoordinator();
+        AtomicInteger peak = new AtomicInteger();
+        long startedAt = System.currentTimeMillis();
+        PerformanceCoreThreadGroupRunner<String> runner = new PerformanceCoreThreadGroupRunner<>(
+                () -> true,
+                () -> startedAt,
+                () -> {
+                },
+                virtualUsers,
+                (groupPlan, iterationCount) -> "ctx",
+                (groupPlan, iterationContext) -> {
+                    peak.accumulateAndGet(virtualUsers.getActiveThreads(), Math::max);
+                    try {
+                        Thread.sleep(20);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                },
+                noopSink()
+        );
+        ThreadGroupData tg = new ThreadGroupData();
+        tg.threadMode = ThreadGroupData.ThreadMode.SPIKE;
+        tg.spikeMinThreads = 1;
+        tg.spikeMaxThreads = 4;
+        tg.spikeRampUpTime = 1;
+        tg.spikeHoldTime = 2;
+        tg.spikeRampDownTime = 1;
+        tg.spikeDuration = 1;
+
+        runner.run(new PerformanceTestPlan(List.of(new PerformanceThreadGroupPlan("spike", tg, List.of()))), 4);
+
+        assertEquals(peak.get(), 4);
+    }
+
+    @Test
+    public void spikeTargetThreadsShouldMatchPreviewBreakpoints() {
+        com.laker.postman.performance.core.threadgroup.SpikePhaseDurations phases =
+                com.laker.postman.performance.core.threadgroup.SpikePhaseDurations.resolve(2, 1, 2, 6);
+
+        assertEquals(phases.targetThreadsAt(0, 1, 5), 1);
+        assertEquals(phases.targetThreadsAt(1, 1, 5), 3);
+        assertEquals(phases.targetThreadsAt(2, 1, 5), 5);
+        assertEquals(phases.targetThreadsAt(3, 1, 5), 5);
+        assertEquals(phases.targetThreadsAt(4, 1, 5), 3);
+        assertEquals(phases.targetThreadsAt(5, 1, 5), 1);
     }
 
     @Test
@@ -406,6 +481,16 @@ public class PerformanceCoreThreadGroupRunnerTest {
 
     private static PerformanceThreadGroupPlan timedFixedGroup(String name, int maxInFlightWaitSeconds) {
         return timedFixedGroup(name, maxInFlightWaitSeconds, List.of());
+    }
+
+    private static PerformanceThreadGroupPlan timedFixedGroup(String name, int durationSeconds, int maxInFlightWaitSeconds) {
+        ThreadGroupData threadGroupData = new ThreadGroupData();
+        threadGroupData.threadMode = ThreadGroupData.ThreadMode.FIXED;
+        threadGroupData.numThreads = 1;
+        threadGroupData.useTime = true;
+        threadGroupData.duration = durationSeconds;
+        threadGroupData.maxInFlightWaitSeconds = maxInFlightWaitSeconds;
+        return new PerformanceThreadGroupPlan(name, threadGroupData, List.of());
     }
 
     private static PerformanceThreadGroupPlan timedFixedGroup(String name,

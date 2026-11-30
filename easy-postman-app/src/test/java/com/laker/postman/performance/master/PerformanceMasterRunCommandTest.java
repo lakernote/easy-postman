@@ -214,8 +214,12 @@ public class PerformanceMasterRunCommandTest {
 
         assertEquals(workerClient.healthRequests.get(), 2);
         assertEquals(workerClient.submitRequests.get(), 2);
-        assertEquals(workerClient.stopRequests.get(), 1);
-        assertEquals(workerClient.stoppedEndpoints.get(0).getPort(), 19090);
+        // 提交失败的 worker 也可能已经接单（响应丢失），因此同样要发送停止。
+        assertEquals(workerClient.stopRequests.get(), 2);
+        assertEquals(workerClient.stoppedEndpoints.stream()
+                .map(com.laker.postman.performance.core.worker.PerformanceWorkerEndpoint::getPort)
+                .sorted()
+                .toList(), List.of(19090, 19091));
     }
 
     @Test

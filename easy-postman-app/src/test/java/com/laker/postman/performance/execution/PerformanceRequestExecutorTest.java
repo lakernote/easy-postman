@@ -649,6 +649,118 @@ public class PerformanceRequestExecutorTest {
     }
 
     @Test
+    public void webSocketPostScriptShouldSeeMessageBeyondPreviewLimitAndResultShouldBeTrimmed() throws Exception {
+        String message = "x".repeat(100 * 1024);
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+                @Override
+                public void onOpen(WebSocket webSocket, okhttp3.Response response) {
+                    webSocket.send(message);
+                }
+            }));
+            server.start();
+
+            HttpRequestItem item = new HttpRequestItem();
+            item.setId("ws-large-postscript");
+            item.setName("WS Large Postscript");
+            item.setProtocol(RequestItemProtocolEnum.WEBSOCKET);
+            item.setMethod("GET");
+            item.setUrl(server.url("/socket").toString().replaceFirst("^http", "ws"));
+            item.setPostscript("""
+                    pm.test('full message', function () {
+                        pm.expect(pm.response.text().length).to.eql(102400);
+                    });
+                    """);
+
+            PerformanceTreeNode requestData = new PerformanceTreeNode(item.getName(), NodeType.REQUEST, item);
+            requestData.webSocketPerformanceData = new WebSocketPerformanceData();
+            requestData.webSocketPerformanceData.connectTimeoutMs = 2000;
+            PerformanceTestPlanNode requestNode = new PerformanceTestPlanNode(requestData);
+            requestNode.add(new PerformanceTestPlanNode(new PerformanceTreeNode("connect", NodeType.WS_CONNECT)));
+            PerformanceTreeNode readData = new PerformanceTreeNode("read", NodeType.WS_READ);
+            readData.webSocketPerformanceData = new WebSocketPerformanceData();
+            readData.webSocketPerformanceData.completionMode = WebSocketPerformanceData.CompletionMode.SINGLE_MESSAGE;
+            readData.webSocketPerformanceData.firstMessageTimeoutMs = 2000;
+            requestNode.add(new PerformanceTestPlanNode(readData));
+
+            PerformanceRequestExecutionResult result = new PerformanceRequestExecutor(
+                    () -> true,
+                    throwable -> false,
+                    ConcurrentHashMap.newKeySet(),
+                    ConcurrentHashMap.newKeySet(),
+                    PerformanceExecutionConfig.fixed(false, 1, false)
+            ).execute(
+                    PerformanceTestPlanCompiler.compileRequestSampler(requestNode),
+                    new ExecutionVariableContext()
+            );
+
+            assertFalse(result.executionFailed, result.errorMsg);
+            assertEquals(result.testResults.size(), 1);
+            assertTrue(result.testResults.get(0).passed, result.testResults.get(0).message);
+            assertTrue(result.response.bodyPreviewTruncated);
+            assertTrue(result.response.body.length() < 4 * 1024, "result body should be trimmed to preview");
+        }
+    }
+
+    @Test
+    public void sseBodyBeyondEvaluationLimitShouldFailWithoutRunningAssertionsAndKeepOnlyPreview() throws Exception {
+        String data = "y".repeat(PerformanceRequestExecutor.MAX_EVALUATED_RESPONSE_BODY_BYTES + 1024 * 1024);
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse()
+                    .setHeader("Content-Type", "text/event-stream")
+                    .setBody("data: " + data + "\n\n"));
+            server.start();
+
+            HttpRequestItem item = new HttpRequestItem();
+            item.setId("sse-too-large");
+            item.setName("SSE Too Large");
+            item.setProtocol(RequestItemProtocolEnum.HTTP);
+            item.setMethod("GET");
+            item.setUrl(server.url("/events").toString());
+            item.setHeadersList(List.of(new HttpHeader(true, "Accept", "text/event-stream")));
+            item.setPostscript("""
+                    pm.test('body', function () {
+                        pm.expect(pm.response.text()).to.include('y');
+                    });
+                    """);
+
+            PerformanceTestPlanNode requestNode = new PerformanceTestPlanNode(new PerformanceTreeNode(item.getName(), NodeType.REQUEST, item));
+            PerformanceTreeNode connectData = new PerformanceTreeNode("connect", NodeType.SSE_CONNECT);
+            connectData.ssePerformanceData = new SsePerformanceData();
+            connectData.ssePerformanceData.connectTimeoutMs = 5000;
+            requestNode.add(new PerformanceTestPlanNode(connectData));
+            PerformanceTreeNode readData = new PerformanceTreeNode("read", NodeType.SSE_READ);
+            readData.ssePerformanceData = new SsePerformanceData();
+            readData.ssePerformanceData.firstMessageTimeoutMs = 5000;
+            requestNode.add(new PerformanceTestPlanNode(readData));
+
+            PerformanceRequestExecutionResult result = new PerformanceRequestExecutor(
+                    () -> true,
+                    throwable -> false,
+                    ConcurrentHashMap.newKeySet(),
+                    ConcurrentHashMap.newKeySet(),
+                    PerformanceExecutionConfig.fixed(false, 1, false)
+            ).execute(
+                    PerformanceTestPlanCompiler.compileRequestSampler(requestNode),
+                    new ExecutionVariableContext()
+            );
+
+            assertTrue(result.executionFailed, result.errorMsg);
+            assertTrue(result.testResults.isEmpty(), "assertions must not judge a truncated body");
+            assertTrue(result.response.bodyPreviewTruncated);
+            assertTrue(result.response.body.length() < 4 * 1024, "evaluation buffer must not stay in the result");
+        }
+    }
+
+    @Test
+    public void webSocketBinaryHexShouldUseEvaluationLimitAndExceedItWhenTruncated() {
+        okio.ByteString bytes = okio.ByteString.of(new byte[4096]);
+
+        assertEquals(WebSocketScenarioExecutor.toHexPreview(bytes, 1 << 20).length(), 8192);
+        assertTrue(WebSocketScenarioExecutor.toHexPreview(bytes, 1024).length() > 1024);
+    }
+
+    @Test
     public void retainResponseBodyPreviewShouldKeepSmallBodiesUntouched() {
         com.laker.postman.http.runtime.model.HttpResponse response = new com.laker.postman.http.runtime.model.HttpResponse();
         response.body = "{\"ok\":true}";

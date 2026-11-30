@@ -431,6 +431,46 @@ public class PerformanceWorkerServerTest {
     }
 
     @Test
+    public void stopBeforeSubmitShouldRejectLateSubmitWithSameRunId() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger executions = new java.util.concurrent.atomic.AtomicInteger();
+        PerformanceWorkerProtocolJsonStorage storage = new PerformanceWorkerProtocolJsonStorage();
+        try (PerformanceWorkerServer server = new PerformanceWorkerServer(
+                PerformanceWorkerOptions.builder().host("127.0.0.1").port(0).build(),
+                (request, control) -> {
+                    executions.incrementAndGet();
+                    return null;
+                }
+        )) {
+            server.start();
+            HttpClient client = HttpClient.newHttpClient();
+            HttpResponse<String> stop = client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://127.0.0.1:" + server.getPort() + "/api/performance/v1/runs/run-late/stop"))
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(stop.statusCode(), 200, stop.body());
+            assertEquals(storage.statusResponseFromJson(stop.body()).getStatus(), "STOPPED");
+
+            PerformanceWorkerRunRequest runRequest = PerformanceWorkerRunRequest.builder()
+                    .runId("run-late")
+                    .plan(emptyPlan())
+                    .assignment(PerformanceWorkerAssignment.builder().runId("run-late").workerId("worker-a").build())
+                    .build();
+            HttpResponse<String> submit = client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://127.0.0.1:" + server.getPort() + "/api/performance/v1/runs"))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(storage.toJson(runRequest)))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(submit.statusCode(), 409, submit.body());
+            Thread.sleep(100);
+            assertEquals(executions.get(), 0);
+
+            submitRun(client, storage, server.getPort(), "run-other");
+        }
+    }
+
+    @Test
     public void shouldKeepStoppedRunNonTerminalUntilReportIsReady() throws Exception {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch stopSeen = new CountDownLatch(1);

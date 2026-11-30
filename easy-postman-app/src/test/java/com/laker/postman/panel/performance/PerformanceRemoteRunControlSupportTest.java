@@ -260,6 +260,14 @@ public class PerformanceRemoteRunControlSupportTest {
     }
 
     @Test
+    public void shouldKeepWorkerTrendWindowsWhenRealtimeReportIsEnabled() {
+        PerformanceRemoteRunControlSupport support = support(true, true);
+
+        assertTrue(support.shouldIncludeStatusReport());
+        assertTrue(support.shouldIncludeStatusTrend());
+    }
+
+    @Test
     public void shouldSkipWorkerReportWhenTrendAndRealtimeReportAreDisabled() {
         PerformanceRemoteRunControlSupport support = support(false, false);
 
@@ -276,6 +284,45 @@ public class PerformanceRemoteRunControlSupportTest {
         assertTrue(support.shouldRequestStatusTrendSnapshot(12_000L, false));
         assertFalse(support.shouldRequestStatusTrendSnapshot(13_000L, false));
         assertTrue(support.shouldRequestStatusTrendSnapshot(14_000L, false));
+    }
+
+    @Test
+    public void finalTrendPollFailureShouldNotAbortFinalResultCollection() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger trendPolls = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            boolean trend = query != null && query.contains("trend=true");
+            byte[] body = (trend ? "boom" : "{\"status\":\"SUCCESS\"}").getBytes(StandardCharsets.UTF_8);
+            if (trend) {
+                trendPolls.incrementAndGet();
+            }
+            exchange.sendResponseHeaders(trend ? 500 : 200, body.length);
+            try (OutputStream outputStream = exchange.getResponseBody()) {
+                outputStream.write(body);
+            }
+        });
+        server.start();
+        try {
+            PerformanceRemoteRunControlSupport support = new PerformanceRemoteRunControlSupport(
+                    () -> false, ignored -> {
+                    },
+                    new com.laker.postman.panel.performance.control.PerformanceRunUiController(null, null, null),
+                    null, null, new NoopTrendView(), () -> {
+                    }, () -> {
+                    }, () -> true, () -> false, () -> 60_000L);
+            Method waitForWorkers = PerformanceRemoteRunControlSupport.class.getDeclaredMethod(
+                    "waitForWorkers", List.class, String.class, javax.swing.JLabel.class, javax.swing.JLabel.class, int.class);
+            waitForWorkers.setAccessible(true);
+
+            waitForWorkers.invoke(support,
+                    List.of(new PerformanceWorkerEndpoint("127.0.0.1", server.getAddress().getPort())),
+                    "run-final-trend", null, null, 1);
+
+            assertEquals(trendPolls.get(), 1);
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

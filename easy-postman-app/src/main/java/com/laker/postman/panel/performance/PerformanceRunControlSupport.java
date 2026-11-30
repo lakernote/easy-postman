@@ -1,6 +1,7 @@
 package com.laker.postman.panel.performance;
 
 import com.laker.postman.panel.performance.control.PerformanceRunUiController;
+import com.laker.postman.panel.performance.control.PerformanceRunUiEventBridge;
 import com.laker.postman.panel.performance.control.PerformanceStatisticsCoordinator;
 import com.laker.postman.panel.performance.control.PerformanceTimerManager;
 import com.laker.postman.performance.plan.PerformancePlanDocumentCompiler;
@@ -156,7 +157,7 @@ final class PerformanceRunControlSupport {
             detail = error.getCause().getMessage();
         }
         if (error != null && error.isRecoverable()) {
-            String warning = I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_ITERATION_FAILED_CONTINUING, detail);
+            String warning = PerformanceRunUiEventBridge.recoverableWarning(error, detail);
             SwingUtilities.invokeLater(() -> NotificationCenter.showWarning(warning));
             return;
         }

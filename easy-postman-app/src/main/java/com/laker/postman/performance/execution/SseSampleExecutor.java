@@ -397,8 +397,10 @@ public class SseSampleExecutor {
         long endTime = requestStartTime + elapsedMs;
         resp.endTime = endTime;
         resp.costMs = elapsedMs;
-        resp.body = effectiveRetainResponseBody && matchedEventBody != null ? matchedEventBody.value() : "";
+        resp.body = effectiveRetainResponseBody && matchedEventBody != null ? matchedEventBody.retainedValue() : "";
         resp.bodySize = matchedEventBody == null ? 0 : matchedEventBody.totalUtf8Bytes();
+        resp.bodyPreviewTruncated = effectiveRetainResponseBody && matchedEventBody != null
+                && matchedEventBody.isTruncated();
         SseSampleResponseBuilder.addSummaryHeaders(
                 resp,
                 cfg,

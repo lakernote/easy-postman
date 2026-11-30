@@ -1,6 +1,8 @@
 package com.laker.postman.performance.model;
 
+import com.laker.postman.http.runtime.model.HttpEventInfo;
 import com.laker.postman.http.runtime.model.HttpResponse;
+import com.laker.postman.http.runtime.model.PreparedRequest;
 import com.laker.postman.performance.core.model.PerformanceProtocol;
 import com.laker.postman.performance.core.model.PerformanceSampleRecord;
 import com.laker.postman.performance.execution.PerformanceRequestExecutionResult;
@@ -39,7 +41,7 @@ public class PerformanceSampleRecordFactory {
                 .sentMessages(streamMetric(response, protocol, "X-Easy-WS-Sent-Count", 0))
                 .receivedMessages(receivedMessages(response, protocol))
                 .matchedMessages(matchedMessages(response, protocol))
-                .sentBytes(sentBytes(response))
+                .sentBytes(sentBytes(response, executionResult.request, executionResult.requestStartTime))
                 .receivedBytes(receivedBytes(response))
                 .firstMessageLatencyMs(firstMessageLatency(response, protocol))
                 .successful(!executionResult.interrupted && ResultNodeInfo.isActuallySuccessful(
@@ -50,12 +52,18 @@ public class PerformanceSampleRecordFactory {
                 .build();
     }
 
-    private long sentBytes(HttpResponse response) {
-        if (response == null || response.httpEventInfo == null) {
+    private long sentBytes(HttpResponse response, PreparedRequest request, long requestStartTimeMs) {
+        HttpEventInfo eventInfo = response == null ? null : response.httpEventInfo;
+        if (eventInfo == null && request != null && request.exchangeEventInfo != null
+                && request.exchangeEventInfo.getCallStart() >= requestStartTimeMs) {
+            // 超时/连接失败没有响应对象时，请求侧事件仍记录了本次已发出的字节。
+            eventInfo = request.exchangeEventInfo;
+        }
+        if (eventInfo == null) {
             return 0L;
         }
-        return Math.max(0L, response.httpEventInfo.getHeaderBytesSent())
-                + Math.max(0L, response.httpEventInfo.getBodyBytesSent());
+        return Math.max(0L, eventInfo.getHeaderBytesSent())
+                + Math.max(0L, eventInfo.getBodyBytesSent());
     }
 
     private long receivedBytes(HttpResponse response) {
@@ -111,7 +119,8 @@ public class PerformanceSampleRecordFactory {
         if (response == null || protocol == PerformanceProtocol.HTTP) {
             return defaultValue;
         }
-        return (int) headerLong(response.headers, header, defaultValue);
+        long value = headerLong(response.headers, header, defaultValue);
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
     private long headerLong(Map<String, List<String>> headers, String name, long defaultValue) {

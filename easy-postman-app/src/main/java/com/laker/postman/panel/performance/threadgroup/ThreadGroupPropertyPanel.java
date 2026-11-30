@@ -5,6 +5,7 @@ import com.laker.postman.common.component.EasyJSpinner;
 import com.laker.postman.common.component.ToolWindowSurfaceStyle;
 import com.laker.postman.common.component.button.SegmentedButtonBar;
 import com.laker.postman.common.constants.ModernColors;
+import com.laker.postman.performance.core.threadgroup.SpikePhaseDurations;
 import com.laker.postman.performance.core.threadgroup.ThreadGroupData;
 import com.laker.postman.performance.model.PerformanceTreeNode;
 import com.laker.postman.util.FontsUtil;
@@ -945,20 +946,15 @@ public class ThreadGroupPropertyPanel extends JPanel {
             // 最小线程
             points.add(new Point(x, yMin));
 
-            // 计算时间比例
-            int availWidth = width;
+            SpikePhaseDurations phases = SpikePhaseDurations.resolve(previewData.spikeRampUpTime,
+                    previewData.spikeHoldTime, previewData.spikeRampDownTime, duration);
+            int rampUpEnd = phases.rampUpSeconds();
+            int holdEnd = rampUpEnd + phases.holdSeconds();
+            int rampDownEnd = holdEnd + phases.rampDownSeconds();
 
-            // 上升
-            x = PADDING + (availWidth * previewData.spikeRampUpTime / duration);
-            points.add(new Point(x, yMax));
-
-            // 保持
-            x = PADDING + (availWidth * (previewData.spikeRampUpTime + previewData.spikeHoldTime) / duration);
-            points.add(new Point(x, yMax));
-
-            // 下降
-            x = PADDING + (availWidth * (previewData.spikeRampUpTime + previewData.spikeHoldTime + previewData.spikeRampDownTime) / duration);
-            points.add(new Point(x, yMin));
+            points.add(new Point(PADDING + width * rampUpEnd / duration, yMax));
+            points.add(new Point(PADDING + width * holdEnd / duration, yMax));
+            points.add(new Point(PADDING + width * rampDownEnd / duration, yMin));
 
             points.add(new Point(PADDING + width, yMin));
         }

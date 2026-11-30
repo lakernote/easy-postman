@@ -13,6 +13,9 @@ import com.laker.postman.performance.core.plan.PerformanceSimpleController;
 import com.laker.postman.performance.core.plan.PerformanceTestPlan;
 import com.laker.postman.performance.core.plan.PerformanceThreadGroupPlan;
 import com.laker.postman.performance.core.threadgroup.ThreadGroupData;
+import com.laker.postman.performance.core.worker.PerformanceWorkerAssignment;
+import com.laker.postman.performance.core.worker.PerformanceWorkerExecutionPlanPartitioner;
+import com.laker.postman.performance.core.worker.PerformanceWorkerThreadGroupAssignment;
 import org.testng.annotations.Test;
 
 import java.util.List;
@@ -43,6 +46,39 @@ public class PerformanceCorePlanAdapterTest {
         PerformanceThreadGroupPlan group = appPlan.getThreadGroups().get(0);
         assertEquals(group.getVirtualUserIndexOffset(), 2);
         assertEquals(group.csvRowForVirtualUser(0).get("user"), "u2");
+    }
+
+    @Test
+    public void shouldPreserveGlobalLoadCurveWhenAdaptingPartitionedRampPlan() {
+        ThreadGroupData global = new ThreadGroupData();
+        global.threadMode = ThreadGroupData.ThreadMode.RAMP_UP;
+        global.rampUpStartThreads = 1;
+        global.rampUpEndThreads = 10;
+        global.rampUpTime = 10;
+        global.rampUpDuration = 20;
+        PerformanceThreadGroupPlan source = new PerformanceThreadGroupPlan("group", global, null, List.of());
+        PerformanceTestPlan compiled = new PerformanceTestPlan(List.of(source));
+        PerformanceWorkerExecutionPlanPartitioner partitioner = new PerformanceWorkerExecutionPlanPartitioner();
+
+        PerformanceThreadGroupPlan first = PerformanceCorePlanAdapter.toExecutablePlan(partitioner.apply(compiled,
+                assignment(0, 0, 5))).getThreadGroups().get(0);
+        PerformanceThreadGroupPlan second = PerformanceCorePlanAdapter.toExecutablePlan(partitioner.apply(compiled,
+                assignment(1, 5, 5))).getThreadGroups().get(0);
+
+        assertEquals(first.getLoadCurve().rampUpStartThreads, 1);
+        assertEquals(second.getLoadCurve().rampUpEndThreads, 10);
+        int start = first.getLoadCurve().rampUpStartThreads;
+        assertEquals(first.localTargetUsers(start) + second.localTargetUsers(start), 1);
+        assertEquals(first.localTargetUsers(start), 1);
+        assertEquals(second.localTargetUsers(start), 0);
+        assertEquals(second.getVirtualUserIndexOffset(), 5);
+    }
+
+    private static PerformanceWorkerAssignment assignment(int workerIndex, int firstVirtualUser, int count) {
+        return PerformanceWorkerAssignment.builder()
+                .workerId("worker-" + workerIndex)
+                .threadGroups(List.of(new PerformanceWorkerThreadGroupAssignment("group", 0, firstVirtualUser, count)))
+                .build();
     }
 
     @Test

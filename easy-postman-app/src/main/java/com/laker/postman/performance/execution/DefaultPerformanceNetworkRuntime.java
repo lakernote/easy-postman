@@ -11,9 +11,9 @@ import okhttp3.Call;
 import okhttp3.OkHttpClient;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -38,9 +38,9 @@ public final class DefaultPerformanceNetworkRuntime implements PerformanceNetwor
     public DefaultPerformanceNetworkRuntime(Supplier<HttpClientRuntimeConfig> httpClientConfigSupplier,
                                             Supplier<String> cookieScopeSupplier) {
         this(
-                ConcurrentHashMap.newKeySet(),
-                ConcurrentHashMap.newKeySet(),
-                ConcurrentHashMap.newKeySet(),
+                new ThreadOwnedSet<>(),
+                new ThreadOwnedSet<>(),
+                new ThreadOwnedSet<>(),
                 httpClientConfigSupplier,
                 cookieScopeSupplier
         );
@@ -49,7 +49,7 @@ public final class DefaultPerformanceNetworkRuntime implements PerformanceNetwor
     DefaultPerformanceNetworkRuntime(Set<RealtimeConnectionHandle> activeSseSources,
                                      Set<RealtimeWebSocketConnection> activeWebSockets) {
         this(
-                ConcurrentHashMap.newKeySet(),
+                new ThreadOwnedSet<>(),
                 activeSseSources,
                 activeWebSockets,
                 HttpClientRuntimeConfig::defaults,
@@ -62,9 +62,9 @@ public final class DefaultPerformanceNetworkRuntime implements PerformanceNetwor
                                              Set<RealtimeWebSocketConnection> activeWebSockets,
                                              Supplier<HttpClientRuntimeConfig> httpClientConfigSupplier,
                                              Supplier<String> cookieScopeSupplier) {
-        this.activeHttpCalls = activeHttpCalls == null ? ConcurrentHashMap.newKeySet() : activeHttpCalls;
-        this.activeSseSources = activeSseSources == null ? ConcurrentHashMap.newKeySet() : activeSseSources;
-        this.activeWebSockets = activeWebSockets == null ? ConcurrentHashMap.newKeySet() : activeWebSockets;
+        this.activeHttpCalls = activeHttpCalls == null ? new ThreadOwnedSet<>() : activeHttpCalls;
+        this.activeSseSources = activeSseSources == null ? new ThreadOwnedSet<>() : activeSseSources;
+        this.activeWebSockets = activeWebSockets == null ? new ThreadOwnedSet<>() : activeWebSockets;
         this.httpClientConfigSupplier = httpClientConfigSupplier == null
                 ? HttpClientRuntimeConfig::defaults
                 : httpClientConfigSupplier;
@@ -135,6 +135,38 @@ public final class DefaultPerformanceNetworkRuntime implements PerformanceNetwor
         } finally {
             cancelling = false;
         }
+    }
+
+    @Override
+    public void cancelOwnedBy(Collection<Thread> owners) {
+        if (owners == null || owners.isEmpty()) {
+            return;
+        }
+        ownedBy(activeHttpCalls, owners).forEach(call -> {
+            try {
+                call.cancel();
+            } catch (Exception e) {
+                log.debug("取消压测 HTTP Call 失败", e);
+            }
+        });
+        ownedBy(activeSseSources, owners).forEach(eventSource -> {
+            try {
+                eventSource.cancel();
+            } catch (Exception e) {
+                log.debug("取消 SSE EventSource 失败", e);
+            }
+        });
+        ownedBy(activeWebSockets, owners).forEach(webSocket -> {
+            try {
+                webSocket.cancel();
+            } catch (Exception e) {
+                log.debug("取消 WebSocket 失败", e);
+            }
+        });
+    }
+
+    private static <T> List<T> ownedBy(Set<T> activeItems, Collection<Thread> owners) {
+        return activeItems instanceof ThreadOwnedSet<T> owned ? owned.ownedBy(owners) : List.of();
     }
 
     @Override

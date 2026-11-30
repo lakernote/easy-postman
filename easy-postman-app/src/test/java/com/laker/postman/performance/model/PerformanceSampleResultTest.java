@@ -96,6 +96,40 @@ public class PerformanceSampleResultTest {
     }
 
     @Test
+    public void shouldKeepRequestSideSentBytesWhenNoResponseArrived() {
+        PreparedRequest request = new PreparedRequest();
+        HttpEventInfo eventInfo = new HttpEventInfo();
+        eventInfo.setCallStart(1_000L);
+        eventInfo.setHeaderBytesSent(159L);
+        eventInfo.setBodyBytesSent(4_096L);
+        request.exchangeEventInfo = eventInfo;
+
+        PerformanceSampleResult timedOut = PerformanceSampleResult.fromExecutionResult(
+                failedHttpResult(request, 1_000L));
+        assertEquals(timedOut.getSentBytes(), 4_255L);
+
+        PerformanceSampleResult staleEventInfo = PerformanceSampleResult.fromExecutionResult(
+                failedHttpResult(request, 2_000L));
+        assertEquals(staleEventInfo.getSentBytes(), 0L);
+    }
+
+    private static PerformanceRequestExecutionResult failedHttpResult(PreparedRequest request, long startTimeMs) {
+        return new PerformanceRequestExecutionResult(
+                "api",
+                "API",
+                request,
+                null,
+                "Read timed out",
+                List.of(),
+                true,
+                false,
+                PerformanceProtocol.HTTP,
+                startTimeMs,
+                5_000L
+        );
+    }
+
+    @Test
     public void shouldProjectSampleEndTimeFromMonotonicElapsedCost() {
         HttpResponse response = new HttpResponse();
         response.code = 200;

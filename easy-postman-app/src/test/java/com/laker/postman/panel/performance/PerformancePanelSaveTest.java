@@ -183,6 +183,29 @@ public class PerformancePanelSaveTest extends AbstractSwingUiTest {
         });
     }
 
+    @Test(description = "工作区超限保存失败时应返回 false，导入入口据此不再提示成功")
+    public void persistWorkspaceShouldReportFailureWhenWorkspaceIsTooLarge() throws Exception {
+        runOnEdtAndWait(() -> {
+            PerformancePanel panel = newPanelWithoutInit();
+            DefaultMutableTreeNode root = new DefaultMutableTreeNode(new PerformanceTreeNode("Plan", NodeType.ROOT));
+            DefaultTreeModel treeModel = new DefaultTreeModel(root);
+            JTree performanceTree = new JTree(treeModel);
+            setField(panel, "treeModel", treeModel);
+            setField(panel, "persistenceService", new PerformancePersistenceService() {
+                @Override
+                public void saveWorkspace(PerformancePlanWorkspace workspace) {
+                    throw new com.laker.postman.performance.plan.PerformancePlanTooLargeException("too large");
+                }
+            });
+            setField(panel, "propertyPanelSupport",
+                    createPropertyPanelSupport(performanceTree, treeModel, new ThreadGroupPropertyPanel()));
+            Method persist = PerformancePanel.class.getDeclaredMethod("persistCurrentWorkspaceSync");
+            persist.setAccessible(true);
+
+            assertFalse((Boolean) persist.invoke(panel));
+        });
+    }
+
     private static PerformancePanel newPanelWithoutInit() {
         UiSingletonPanel.setFactoryCreationAllowed(true);
         try {

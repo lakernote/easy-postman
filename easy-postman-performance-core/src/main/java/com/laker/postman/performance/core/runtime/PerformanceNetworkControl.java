@@ -18,4 +18,10 @@ public interface PerformanceNetworkControl {
 
     default void cancelAll() {
     }
+
+    /**
+     * 只取消由这些线程发起的连接，用于单个线程组排空超时。
+     */
+    default void cancelOwnedBy(java.util.Collection<Thread> owners) {
+    }
 }

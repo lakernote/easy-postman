@@ -838,7 +838,8 @@ public class OkHttpExchangeEventListener extends EventListener {
         if (!collectMetricsInfo) {
             return;
         }
-        info.setHeaderBytesSent(headers.toString().getBytes(StandardCharsets.UTF_8).length);
+        // 同一个 Call 内的重定向/重试会多次发送请求，发送字节按实际发出的总量累加。
+        info.setHeaderBytesSent(info.getHeaderBytesSent() + headers.toString().getBytes(StandardCharsets.UTF_8).length);
         info.setRequestHeadersEnd(System.currentTimeMillis());
         if (enableNetworkLog) {
             log(NetworkLogEventStage.REQUEST_HEADERS_END, formatSentHeaders(),
@@ -861,7 +862,7 @@ public class OkHttpExchangeEventListener extends EventListener {
         if (!collectMetricsInfo) {
             return;
         }
-        info.setBodyBytesSent(byteCount);
+        info.setBodyBytesSent(info.getBodyBytesSent() + Math.max(0L, byteCount));
         info.setRequestBodyEnd(System.currentTimeMillis());
         if (exchangeKind == HttpExchangeKind.HTTP && byteCount == 0L) {
             // Still record the send completion for response waiting time and timeline metrics.

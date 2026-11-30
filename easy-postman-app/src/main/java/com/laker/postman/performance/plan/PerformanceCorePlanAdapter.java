@@ -86,14 +86,8 @@ public class PerformanceCorePlanAdapter {
         }
         List<PerformanceThreadGroupPlan> threadGroups = new ArrayList<>();
         for (PerformanceThreadGroupPlan group : corePlan.getThreadGroups()) {
-            // worker 分片后的虚拟用户 offset 必须保留下来，否则 CSV 行会从第 0 行重新分配。
-            threadGroups.add(new PerformanceThreadGroupPlan(
-                    group.getName(),
-                    group.getThreadGroupData(),
-                    group.getCsvDataSetData(),
-                    toAppElements(group.getElements()),
-                    group.getVirtualUserIndexOffset()
-            ));
+            // worker 分片参数（offset、全局曲线、分到的用户数）必须保留，否则 CSV 行和负载曲线都会按单机重算。
+            threadGroups.add(group.withElements(toAppElements(group.getElements())));
         }
         return new PerformanceTestPlan(threadGroups);
     }

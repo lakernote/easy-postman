@@ -1,8 +1,10 @@
 package com.laker.postman.performance.core.model;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -45,41 +47,28 @@ final class DurationStatsHistogram {
         if (currentCount == 0) {
             return PerformanceStatsSnapshot.DurationStats.empty();
         }
+        long currentMax = max.get();
+        Map<Long, Long> histogram = snapshotCountsByUpperBound();
         return new PerformanceStatsSnapshot.DurationStats(
                 avg(),
                 min.get(),
-                max.get(),
-                percentile(currentCount, 0.90),
-                percentile(currentCount, 0.95),
-                percentile(currentCount, 0.99)
+                currentMax,
+                DurationHistogramPercentiles.percentile(histogram, 0.90, currentMax),
+                DurationHistogramPercentiles.percentile(histogram, 0.95, currentMax),
+                DurationHistogramPercentiles.percentile(histogram, 0.99, currentMax),
+                histogram
         );
     }
 
-    private long percentile(long currentCount, double percentile) {
-        if (currentCount == 0) {
-            return 0;
-        }
-        long target = Math.max(1, (long) Math.ceil(currentCount * percentile));
-        long seen = 0;
-        for (Map.Entry<Integer, Long> entry : snapshotCountsByBucket().entrySet()) {
-            seen += entry.getValue();
-            if (seen >= target) {
-                long upperBound = DURATION_BUCKET_UPPER_BOUNDS[entry.getKey()];
-                return Math.min(upperBound, max.get());
-            }
-        }
-        return max.get();
-    }
-
-    private Map<Integer, Long> snapshotCountsByBucket() {
-        Map<Integer, Long> snapshot = new java.util.TreeMap<>();
+    private Map<Long, Long> snapshotCountsByUpperBound() {
+        Map<Long, Long> snapshot = new TreeMap<>();
         countsByBucket.forEach((bucket, bucketCount) -> {
             long value = bucketCount.sum();
             if (value > 0) {
-                snapshot.put(bucket, value);
+                snapshot.put((long) DURATION_BUCKET_UPPER_BOUNDS[bucket], value);
             }
         });
-        return snapshot;
+        return Collections.unmodifiableMap(snapshot);
     }
 
     private void updateMin(long value) {

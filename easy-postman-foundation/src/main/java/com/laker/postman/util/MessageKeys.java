@@ -1113,6 +1113,7 @@ public final class MessageKeys {
     public static final String PERFORMANCE_NODE_NAME_EMPTY = "performance.node.name.empty";
     public static final String PERFORMANCE_MSG_EXECUTION_INTERRUPTED = "performance.msg.execution_interrupted";
     public static final String PERFORMANCE_MSG_ITERATION_FAILED_CONTINUING = "performance.msg.iteration_failed_continuing";
+    public static final String PERFORMANCE_MSG_DRAIN_TIMEOUT_CANCELLED = "performance.msg.drain_timeout_cancelled";
     public static final String PERFORMANCE_MSG_EXECUTION_COMPLETED = "performance.msg.execution_completed";
     public static final String PERFORMANCE_RESULT_CANCELLED = "performance.result.cancelled";
     public static final String PERFORMANCE_MSG_PRE_SCRIPT_FAILED = "performance.msg.pre_script_failed";
@@ -1202,6 +1203,7 @@ public final class MessageKeys {
     public static final String MSG_ONLY_HTTP_SUPPORTED = "msg.only_http_supported";
     public static final String MSG_ONLY_HTTP_SSE_WS_SUPPORTED = "msg.only_http_sse_ws_supported";
     public static final String PERFORMANCE_MSG_SAVE_SUCCESS = "performance.msg.save_success";
+    public static final String PERFORMANCE_MSG_SAVE_TOO_LARGE = "performance.msg.save_too_large";
     public static final String PERFORMANCE_PROTOCOL_HTTP = "performance.protocol.http";
     public static final String PERFORMANCE_PROTOCOL_WEBSOCKET = "performance.protocol.websocket";
     public static final String PERFORMANCE_PROTOCOL_SSE = "performance.protocol.sse";

@@ -1,5 +1,6 @@
 package com.laker.postman.performance.core.report;
 
+import com.laker.postman.performance.core.model.DurationHistogramPercentiles;
 import com.laker.postman.performance.core.model.PerformanceProtocol;
 import com.laker.postman.performance.core.run.PerformanceRunStatus;
 import lombok.experimental.UtilityClass;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 @UtilityClass
 public class PerformanceJsonReportSummaryMapper {
@@ -227,7 +229,7 @@ public class PerformanceJsonReportSummaryMapper {
                 reportedReceivedBytesPerSecond += api.getBytes().getReceivedBytesPerSecond();
             }
             duration.add(api.getDurationMs(), api.getTotal());
-            firstLatency.add(api.getFirstMessageLatencyMs(), positiveWeight(api.getFirstMessageLatencyMs(), api.getTotal()));
+            firstLatency.add(api.getFirstMessageLatencyMs(), firstLatencyWeight(api.getFirstMessageLatencyMs(), api.getTotal()));
         }
 
         private void mergeSampleWindow(long first, long last) {
@@ -286,56 +288,84 @@ public class PerformanceJsonReportSummaryMapper {
             return count * 1000.0 / spanMs;
         }
 
-        private static long positiveWeight(PerformanceJsonReportDuration duration, long fallback) {
-            return duration != null && duration.getAvg() > 0 ? fallback : 0L;
+        /**
+         * 首条消息延迟只来自真正收到首条消息的会话：直方图总数就是这些会话数（含 0 ms）。
+         * 旧 worker 没有直方图，只能按“有非零延迟则用总会话数”近似。
+         */
+        private static long firstLatencyWeight(PerformanceJsonReportDuration duration, long fallback) {
+            if (duration == null) {
+                return 0L;
+            }
+            long histogramCount = duration.getHistogram().values().stream().mapToLong(Long::longValue).sum();
+            if (histogramCount > 0) {
+                return histogramCount;
+            }
+            return duration.getAvg() > 0 || duration.getMax() > 0 ? fallback : 0L;
         }
     }
 
     private static final class MutableDuration {
-        private long avg;
+        private double weightedSum;
         private long avgWeight;
+        private boolean hasData;
         private long min;
         private long max;
-        private long p90;
-        private long p95;
-        private long p99;
+        private final Map<Long, Long> histogram = new TreeMap<>();
+        // 含旧 worker 近似分布的直方图，仅用于计算分位数，不对外输出。
+        private final Map<Long, Long> approximateHistogram = new TreeMap<>();
+        private boolean missingHistogram;
 
+        /**
+         * 以样本数判断是否有数据：0 ms 是合法耗时，不能当作"缺失"跳过。
+         */
         private void add(PerformanceJsonReportDuration duration, long weight) {
-            if (duration == null) {
+            if (duration == null || weight <= 0) {
                 return;
             }
-            long safeWeight = Math.max(0L, weight);
-            if (safeWeight > 0 && duration.getAvg() > 0) {
-                avg = weightedAverage(avg, avgWeight, duration.getAvg(), safeWeight);
-                avgWeight += safeWeight;
+            weightedSum += (double) duration.getAvg() * weight;
+            avgWeight += weight;
+            min = hasData ? Math.min(min, duration.getMin()) : duration.getMin();
+            max = hasData ? Math.max(max, duration.getMax()) : duration.getMax();
+            hasData = true;
+            if (duration.getHistogram().isEmpty()) {
+                // 旧 worker 报告没有直方图：按它自己的 P90/P95/P99/最大值把样本数摊开，按样本权重参与合并。
+                missingHistogram = true;
+                addApproximateBuckets(duration, weight);
+            } else {
+                duration.getHistogram().forEach((upperBound, count) -> {
+                    histogram.merge(upperBound, count, Long::sum);
+                    approximateHistogram.merge(upperBound, count, Long::sum);
+                });
             }
-            if (duration.getMin() > 0) {
-                min = min == 0 ? duration.getMin() : Math.min(min, duration.getMin());
+        }
+
+        private void addApproximateBuckets(PerformanceJsonReportDuration duration, long weight) {
+            long upToP90 = (long) Math.ceil(weight * 0.90);
+            long upToP95 = (long) Math.ceil(weight * 0.95);
+            long upToP99 = (long) Math.ceil(weight * 0.99);
+            mergeApproximate(duration.getP90(), upToP90);
+            mergeApproximate(duration.getP95(), upToP95 - upToP90);
+            mergeApproximate(duration.getP99(), upToP99 - upToP95);
+            mergeApproximate(duration.getMax(), weight - upToP99);
+        }
+
+        private void mergeApproximate(long valueMs, long count) {
+            if (count > 0) {
+                approximateHistogram.merge(Math.max(0L, valueMs), count, Long::sum);
             }
-            max = Math.max(max, duration.getMax());
-            // 目前 report JSON 未携带直方图 bucket，master 只能用各 worker 分位值的最大值做保守近似。
-            p90 = Math.max(p90, duration.getP90());
-            p95 = Math.max(p95, duration.getP95());
-            p99 = Math.max(p99, duration.getP99());
         }
 
         private PerformanceJsonReportDuration toDuration() {
+            boolean exact = !missingHistogram && !histogram.isEmpty();
             return PerformanceJsonReportDuration.builder()
-                    .avg(avg)
+                    .avg(avgWeight <= 0 ? 0L : Math.round(weightedSum / avgWeight))
                     .min(min)
                     .max(max)
-                    .p90(p90)
-                    .p95(p95)
-                    .p99(p99)
+                    .p90(DurationHistogramPercentiles.percentile(approximateHistogram, 0.90, max))
+                    .p95(DurationHistogramPercentiles.percentile(approximateHistogram, 0.95, max))
+                    .p99(DurationHistogramPercentiles.percentile(approximateHistogram, 0.99, max))
+                    .histogram(exact ? histogram : Map.of())
                     .build();
-        }
-
-        private static long weightedAverage(long leftValue, long leftWeight, long rightValue, long rightWeight) {
-            long totalWeight = leftWeight + rightWeight;
-            if (totalWeight <= 0) {
-                return 0;
-            }
-            return (leftValue * leftWeight + rightValue * rightWeight) / totalWeight;
         }
     }
 

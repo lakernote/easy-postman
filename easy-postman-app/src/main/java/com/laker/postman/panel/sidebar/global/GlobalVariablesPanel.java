@@ -323,6 +323,17 @@ public class GlobalVariablesPanel extends JPanel {
         filterTableRows();
     }
 
+    /**
+     * 在表格搜索框中定位指定变量。
+     */
+    public void focusVariable(String key) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        tableSearchField.setText(key);
+        filterTableRows();
+    }
+
     private void clearSearch() {
         tableSearchField.setText("");
         variablesTablePanel.getTable().setRowSorter(null);

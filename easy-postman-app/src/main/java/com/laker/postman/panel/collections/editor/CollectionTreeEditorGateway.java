@@ -5,6 +5,7 @@ import com.laker.postman.common.UiSingletonFactory;
 import com.laker.postman.panel.collections.tree.CollectionTreePanel;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.SavedResponse;
+import com.laker.postman.service.collections.CollectionTreeNodes;
 
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeModel;
@@ -33,6 +34,33 @@ public final class CollectionTreeEditorGateway {
         CollectionTreePanel collectionTreePanel = collectionTreePanel();
         collectionTreePanel.getTreeModel().nodeChanged(groupNode);
         collectionTreePanel.getCollectionTreePersistence().saveCurrentTree();
+    }
+
+    /**
+     * 持久化已在内存中修改的集合树（分组对象与树节点共享同一实例）。
+     */
+    public void saveCurrentTree() {
+        collectionTreePanel().getCollectionTreePersistence().saveCurrentTree();
+    }
+
+    public DefaultMutableTreeNode findGroupNode(RequestGroup group) {
+        return group == null ? null : findGroupNode(collectionTreePanel().getRootTreeNode(), group);
+    }
+
+    private static DefaultMutableTreeNode findGroupNode(DefaultMutableTreeNode node, RequestGroup group) {
+        if (node == null) {
+            return null;
+        }
+        if (CollectionTreeNodes.group(node).filter(candidate -> candidate == group).isPresent()) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode found = findGroupNode((DefaultMutableTreeNode) node.getChildAt(i), group);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     public boolean saveResponseForRequest(HttpRequestItem requestItem, SavedResponse savedResponse) {

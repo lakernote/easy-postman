@@ -52,6 +52,7 @@ public class EasyTextField extends FlatTextField {
         setToolTipText("");
         initUndoRedo();
         initAutocomplete();
+        VariableHoverPopup.install(this);
     }
 
     public EasyTextField(String text, int columns) {
@@ -62,6 +63,7 @@ public class EasyTextField extends FlatTextField {
         setToolTipText("");
         initUndoRedo();
         initAutocomplete();
+        VariableHoverPopup.install(this);
     }
 
     public EasyTextField(String text, int columns, String placeholderText) {
@@ -73,6 +75,7 @@ public class EasyTextField extends FlatTextField {
         setToolTipText("");
         initUndoRedo();
         initAutocomplete();
+        VariableHoverPopup.install(this);
     }
 
     @Override
@@ -610,6 +613,12 @@ public class EasyTextField extends FlatTextField {
 
     @Override
     public String getToolTipText(MouseEvent event) {
+        // 真实输入框悬停变量时由 VariableHoverPopup 展示可编辑弹窗；表格渲染器等收不到鼠标事件的场景仍使用 HTML tooltip
+        // 不依赖 mouseMoved 设置的标记：ToolTipManager 的监听先于弹窗注册，读到的会是上一次移动的状态
+        if (event != null && !(getParent() instanceof CellRendererPane)
+                && VariableHoverPopup.segmentAt(this, event.getPoint()) != null) {
+            return null;
+        }
         String value = getText();
         List<VariableSegment> segments = VariableParser.getVariableSegments(value);
         if (segments.isEmpty()) return super.getToolTipText(event);

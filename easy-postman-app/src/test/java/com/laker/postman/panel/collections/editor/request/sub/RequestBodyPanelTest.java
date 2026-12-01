@@ -3,6 +3,7 @@ package com.laker.postman.panel.collections.editor.request.sub;
 import com.laker.postman.common.component.FallbackAwareRSyntaxTextArea;
 import com.laker.postman.common.component.ViewportClippedTokenPainter;
 import com.laker.postman.request.model.RequestItemProtocolEnum;
+import com.laker.postman.service.setting.ShortcutManager;
 import com.laker.postman.test.AbstractSwingUiTest;
 import com.laker.postman.util.I18nUtil;
 import com.laker.postman.util.MessageKeys;
@@ -211,6 +212,47 @@ public class RequestBodyPanelTest extends AbstractSwingUiTest {
         });
 
         assertEquals(holder[0].getRawBody(), "{\"loaded\":true}");
+    }
+
+    @Test
+    public void toggleLineCommentShouldCommentSelectionAndUndoInOneStep() throws Exception {
+        RequestBodyPanel[] holder = new RequestBodyPanel[1];
+        String[] commented = new String[1];
+
+        SwingUtilities.invokeAndWait(() -> {
+            holder[0] = new RequestBodyPanel(RequestItemProtocolEnum.HTTP);
+            holder[0].setRawBodyText("{\n  \"a\": 1\n}");
+            holder[0].getBodyArea().selectAll();
+            holder[0].toggleLineComment();
+            commented[0] = holder[0].getRawBody();
+            triggerUndo(holder[0]);
+        });
+
+        assertEquals(commented[0], "// {\n//   \"a\": 1\n// }");
+        assertEquals(holder[0].getRawBody(), "{\n  \"a\": 1\n}");
+    }
+
+    @Test
+    public void configuredToggleCommentShortcutShouldToggleCaretLine() throws Exception {
+        RequestBodyPanel[] holder = new RequestBodyPanel[1];
+        boolean[] consumed = new boolean[1];
+
+        SwingUtilities.invokeAndWait(() -> {
+            holder[0] = new RequestBodyPanel(RequestItemProtocolEnum.HTTP);
+            holder[0].setRawBodyText("a\nb");
+            holder[0].getBodyArea().setCaretPosition(0);
+            KeyStroke shortcut = ShortcutManager.getKeyStroke(ShortcutManager.TOGGLE_COMMENT);
+            java.awt.event.KeyEvent event = new java.awt.event.KeyEvent(holder[0].getBodyArea(),
+                    java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                    shortcut.getModifiers(), shortcut.getKeyCode(), java.awt.event.KeyEvent.CHAR_UNDEFINED);
+            for (java.awt.event.KeyListener listener : holder[0].getBodyArea().getKeyListeners()) {
+                listener.keyPressed(event);
+            }
+            consumed[0] = event.isConsumed();
+        });
+
+        assertTrue(consumed[0]);
+        assertEquals(holder[0].getRawBody(), "// a\nb");
     }
 
     private static void triggerUndo(RequestBodyPanel panel) {

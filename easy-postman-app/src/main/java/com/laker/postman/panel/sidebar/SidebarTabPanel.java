@@ -176,6 +176,23 @@ public class SidebarTabPanel extends UiSingletonPanel {
     }
 
     /**
+     * 打开全局变量对话框并定位到指定变量。
+     */
+    public void openGlobalVariable(String key) {
+        showGlobalVariablesDialog();
+        globalVariablesDialog.focusVariable(key);
+    }
+
+    /**
+     * 全局变量在别处被修改后，同步已打开的全局变量对话框。
+     */
+    public void reloadGlobalVariablesIfShowing() {
+        if (globalVariablesDialog != null && globalVariablesDialog.isVisible()) {
+            globalVariablesDialog.reloadData();
+        }
+    }
+
+    /**
      * 显示全局变量对话框
      */
     private void showGlobalVariablesDialog() {

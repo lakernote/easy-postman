@@ -198,6 +198,8 @@ public class ShortcutSettingsPanel extends JPanel {
                     I18nUtil.getMessage(MessageKeys.TAB_CLOSE_OTHERS)));
             shortcuts.add(new ShortcutItem(ShortcutManager.CLOSE_ALL_TABS,
                     I18nUtil.getMessage(MessageKeys.TAB_CLOSE_ALL)));
+            shortcuts.add(new ShortcutItem(ShortcutManager.TOGGLE_COMMENT,
+                    I18nUtil.getMessage(MessageKeys.SHORTCUT_TOGGLE_COMMENT)));
             shortcuts.add(new ShortcutItem(ShortcutManager.EXIT_APP,
                     I18nUtil.getMessage(MessageKeys.EXIT_APP)));
         }

@@ -14,6 +14,14 @@ import static org.testng.Assert.assertTrue;
 public class ShortcutManagerTest extends AbstractSwingUiTest {
 
     @Test
+    public void toggleCommentShouldDefaultToMenuShortcutPlusSlash() {
+        ShortcutManager.ShortcutConfig config = ShortcutManager.getShortcut(ShortcutManager.TOGGLE_COMMENT);
+
+        assertNotNull(config);
+        assertEquals(config.getKeyCode(), KeyEvent.VK_SLASH);
+    }
+
+    @Test
     public void clearedShortcutShouldBeUnassignedAndNotConflict() {
         ShortcutManager.ShortcutConfig config = ShortcutManager.getShortcut(ShortcutManager.CLOSE_ALL_TABS);
         int originalKeyCode = config.getKeyCode();

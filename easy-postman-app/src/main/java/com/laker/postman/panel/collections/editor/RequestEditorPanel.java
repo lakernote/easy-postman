@@ -2,6 +2,7 @@ package com.laker.postman.panel.collections.editor;
 
 import com.laker.postman.common.UiSingletonPanel;
 import com.laker.postman.common.component.ToolWindowSurfaceStyle;
+import com.laker.postman.common.component.VariableHoverPopup;
 import com.laker.postman.common.component.tab.TabbedPaneDragHandler;
 import com.laker.postman.collection.model.RequestGroup;
 import com.laker.postman.panel.collections.editor.request.RequestEditSubPanel;
@@ -175,6 +176,7 @@ public class RequestEditorPanel extends UiSingletonPanel {
         add(tabbedPane, BorderLayout.CENTER);
         installTransientTabAndDragSupport();
         createTabControllers();
+        VariableHoverPopup.setEditHandler(new VariableQuickEditCoordinator(this));
     }
 
     private JTabbedPane createRequestTabbedPane() {
@@ -286,6 +288,54 @@ public class RequestEditorPanel extends UiSingletonPanel {
             return;
         }
         RequestExecutionContext.setCurrentScope(RequestExecutionScope.empty());
+    }
+
+    /**
+     * 当前选中的普通请求 ID；非请求 tab 返回 null。
+     */
+    String selectedNormalRequestId() {
+        if (tabbedPane == null) {
+            return null;
+        }
+        Component selectedComponent = tabbedPane.getSelectedComponent();
+        if (selectedComponent instanceof RequestEditSubPanel subPanel
+                && subPanel.getPanelType() == RequestEditSubPanelType.NORMAL) {
+            return subPanel.getId();
+        }
+        return null;
+    }
+
+    /**
+     * 打开分组编辑 tab 并切到变量页。
+     */
+    void openGroupVariables(RequestGroup group, DefaultMutableTreeNode groupNode) {
+        if (tabbedPane == null || group == null || groupNode == null) {
+            return;
+        }
+        showGroupEditPanel(groupNode, group);
+        for (int i = 0; i < tabbedPane.getTabCount(); i++) {
+            if (tabbedPane.getComponentAt(i) instanceof GroupEditPanel groupEditPanel
+                    && groupEditPanel.getGroup() == group) {
+                tabbedPane.setSelectedIndex(i);
+                groupEditPanel.showVariablesTab();
+                return;
+            }
+        }
+    }
+
+    /**
+     * 同步已打开的分组编辑 tab 的变量表格。
+     */
+    void reloadOpenGroupVariables(RequestGroup group) {
+        if (tabbedPane == null || group == null) {
+            return;
+        }
+        for (int i = 0; i < tabbedPane.getTabCount(); i++) {
+            if (tabbedPane.getComponentAt(i) instanceof GroupEditPanel groupEditPanel
+                    && groupEditPanel.getGroup() == group) {
+                groupEditPanel.reloadVariablesFromGroup();
+            }
+        }
     }
 
     public void initializeSelectedStartupRestoreTab() {

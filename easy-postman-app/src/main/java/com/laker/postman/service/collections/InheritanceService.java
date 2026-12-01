@@ -71,7 +71,7 @@ public class InheritanceService {
 
     private void refreshExecutionScope(List<RequestGroup> groupChain) {
         RequestExecutionContext.setCurrentScope(RequestExecutionScope.fromVariables(
-                CollectionInheritance.mergeGroupVariables(groupChain)
+                CollectionInheritance.mergeEnabledGroupVariables(groupChain)
         ));
     }
 }

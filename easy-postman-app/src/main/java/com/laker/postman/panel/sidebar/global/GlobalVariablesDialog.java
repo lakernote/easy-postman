@@ -37,6 +37,14 @@ public class GlobalVariablesDialog extends JDialog {
         );
     }
 
+    public void reloadData() {
+        globalVariablesPanel.refreshData();
+    }
+
+    public void focusVariable(String key) {
+        globalVariablesPanel.focusVariable(key);
+    }
+
     @Override
     public void setVisible(boolean b) {
         if (b) {

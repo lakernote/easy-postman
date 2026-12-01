@@ -23,7 +23,7 @@ public class CollectionRequestExecutionScopeResolver {
             return Optional.empty();
         }
         return REQUEST_REPOSITORY.findRequestContextById(requestId)
-                .map(context -> CollectionInheritance.mergeGroupVariables(context.getGroupChain()))
+                .map(context -> CollectionInheritance.mergeEnabledGroupVariables(context.getGroupChain()))
                 .map(RequestExecutionScope::fromVariables);
     }
 

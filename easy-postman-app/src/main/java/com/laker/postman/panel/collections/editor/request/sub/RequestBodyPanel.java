@@ -11,12 +11,13 @@ import com.laker.postman.common.component.EasyComboBox;
 import com.laker.postman.common.component.FallbackAwareRSyntaxTextArea;
 import com.laker.postman.common.component.SearchableTextArea;
 import com.laker.postman.common.component.ToolWindowSurfaceStyle;
+import com.laker.postman.common.component.VariableHoverPopup;
 import com.laker.postman.common.component.button.*;
 import com.laker.postman.common.constants.ModernColors;
 import com.laker.postman.common.component.table.FormDataTablePanel;
 import com.laker.postman.common.component.table.FormUrlencodedTablePanel;
 import com.laker.postman.service.variable.VariableResolver;
-import com.laker.postman.variable.VariableType;
+import com.laker.postman.service.setting.ShortcutManager;
 import com.laker.postman.util.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -27,10 +28,12 @@ import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.event.MouseInputAdapter;
+import javax.swing.event.UndoableEditListener;
 import javax.swing.text.Caret;
+import javax.swing.text.Document;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
+import javax.swing.undo.CompoundEdit;
 import javax.swing.undo.UndoManager;
 import java.awt.*;
 import java.awt.event.*;
@@ -309,6 +312,9 @@ public class RequestBodyPanel extends JPanel {
             }
         });
 
+        // ====== 行注释切换（快捷键可在设置中修改） ======
+        installToggleCommentShortcut();
+
         // ====== 添加变量自动补全功能 ======
         autocompleteController = new RequestBodyVariableAutocompleteController(this, bodyArea);
         autocompleteController.install();
@@ -338,34 +344,8 @@ public class RequestBodyPanel extends JPanel {
             }
         });
         SwingUtilities.invokeLater(bodyArea::repaint);
-        // 悬浮提示
-        bodyArea.addMouseMotionListener(new MouseInputAdapter() {
-            @Override
-            public void mouseMoved(MouseEvent e) {
-                int pos = bodyArea.viewToModel2D(e.getPoint());
-                String text = bodyArea.getText();
-                java.util.List<VariableSegment> segments = VariableParser.getVariableSegments(text);
-                for (VariableSegment seg : segments) {
-                    if (pos >= seg.start && pos <= seg.end) {
-                        String varName = seg.name;
-
-                        // 获取变量类型和值
-                        VariableType varType = VariableResolver.getVariableType(varName);
-                        String varValue = VariableResolver.resolveVariable(varName);
-
-                        if (varType != null && varValue != null) {
-                            // 变量已定义
-                            bodyArea.setToolTipText(RequestBodyVariableTooltipBuilder.variableTooltip(varName, varValue, varType));
-                        } else {
-                            // 变量未定义
-                            bodyArea.setToolTipText(RequestBodyVariableTooltipBuilder.undefinedVariableTooltip(varName));
-                        }
-                        return;
-                    }
-                }
-                bodyArea.setToolTipText(null);
-            }
-        });
+        // 悬停变量：可编辑弹窗
+        VariableHoverPopup.install(bodyArea);
         // 监听 rawTypeComboBox 选项变化，切换高亮风格
         if (rawTypeComboBox != null) {
             rawTypeComboBox.addItemListener(e -> {
@@ -394,6 +374,68 @@ public class RequestBodyPanel extends JPanel {
             @Override public void changedUpdate(DocumentEvent event) { updateGenerateModelButtonState(); }
         });
         return panel;
+    }
+
+    private void installToggleCommentShortcut() {
+        // 屏蔽 RSyntaxTextArea 自带的 Ctrl/Cmd+/ 注释动作，统一走可配置快捷键
+        bodyArea.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()), "none");
+        bodyArea.addKeyListener(new KeyAdapter() {
+            private boolean consumeNextTyped;
+
+            @Override
+            public void keyPressed(KeyEvent e) {
+                consumeNextTyped = false;
+                KeyStroke shortcut = ShortcutManager.getKeyStroke(ShortcutManager.TOGGLE_COMMENT);
+                if (shortcut == null || !shortcut.equals(KeyStroke.getKeyStrokeForEvent(e))) {
+                    return;
+                }
+                e.consume();
+                consumeNextTyped = true;
+                toggleLineComment();
+            }
+
+            @Override
+            public void keyTyped(KeyEvent e) {
+                if (consumeNextTyped) {
+                    consumeNextTyped = false;
+                    e.consume();
+                }
+            }
+        });
+    }
+
+    void toggleLineComment() {
+        if (bodyArea == null || !bodyArea.isEditable()) {
+            return;
+        }
+        LineCommentToggler.CommentStyle style =
+                LineCommentToggler.CommentStyle.forSyntax(bodyArea.getSyntaxEditingStyle());
+        if (style == null) {
+            return;
+        }
+        LineCommentToggler.Result result = LineCommentToggler.toggle(
+                bodyArea.getText(), bodyArea.getSelectionStart(), bodyArea.getSelectionEnd(), style);
+
+        // 合并为一次撤销操作
+        Document document = bodyArea.getDocument();
+        CompoundEdit compoundEdit = new CompoundEdit();
+        UndoableEditListener collector = event -> compoundEdit.addEdit(event.getEdit());
+        document.removeUndoableEditListener(bodyUndoManager);
+        document.addUndoableEditListener(collector);
+        try {
+            bodyArea.replaceRange(result.replacement(), result.replaceStart(), result.replaceEnd());
+        } finally {
+            document.removeUndoableEditListener(collector);
+            document.addUndoableEditListener(bodyUndoManager);
+            compoundEdit.end();
+            bodyUndoManager.addEdit(compoundEdit);
+        }
+        if (result.selectionStart() == result.selectionEnd()) {
+            bodyArea.setCaretPosition(result.selectionStart());
+        } else {
+            bodyArea.select(result.selectionStart(), result.selectionEnd());
+        }
     }
 
     private JPanel createBinaryPanel() {

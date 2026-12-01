@@ -78,7 +78,7 @@ class RequestVariableCatalog {
 
     private static Map<String, String> groupVariablesFromChain(List<RequestGroup> groupChain) {
         Map<String, String> result = new LinkedHashMap<>();
-        for (Variable variable : CollectionInheritance.mergeGroupVariables(groupChain)) {
+        for (Variable variable : CollectionInheritance.mergeEnabledGroupVariables(groupChain)) {
             if (variable != null && variable.isEnabled() && CharSequenceUtil.isNotBlank(variable.getKey())) {
                 result.put(variable.getKey().trim(), variable.getValue());
             }

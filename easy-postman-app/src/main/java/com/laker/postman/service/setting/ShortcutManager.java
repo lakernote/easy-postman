@@ -35,6 +35,7 @@ public class ShortcutManager {
     public static final String CLOSE_OTHER_TABS = "close_other_tabs";
     public static final String CLOSE_ALL_TABS = "close_all_tabs";
     public static final String EXIT_APP = "exit_app";
+    public static final String TOGGLE_COMMENT = "toggle_comment";
 
     static {
         initDefaultShortcuts();
@@ -80,6 +81,11 @@ public class ShortcutManager {
         shortcuts.put(EXIT_APP, new ShortcutConfig(
                 EXIT_APP, "exit_app",
                 KeyEvent.VK_Q, cmdMask, "Ctrl+Q", "Cmd+Q"
+        ));
+
+        shortcuts.put(TOGGLE_COMMENT, new ShortcutConfig(
+                TOGGLE_COMMENT, "toggle_comment",
+                KeyEvent.VK_SLASH, cmdMask, "Ctrl+/", "Cmd+/"
         ));
     }
 

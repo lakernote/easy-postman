@@ -557,6 +557,24 @@ public class GroupEditPanel extends JPanel {
         updateOriginalSnapshot();
     }
 
+    public void showVariablesTab() {
+        int index = tabbedPane.indexOfTab(I18nUtil.getMessage(MessageKeys.TAB_VARIABLES));
+        if (index >= 0) {
+            tabbedPane.setSelectedIndex(index);
+        }
+    }
+
+    /**
+     * 外部（如变量悬浮弹窗）修改了分组变量后同步到表格；用户在此 tab 有未保存的变量改动时保留其输入。
+     */
+    public void reloadVariablesFromGroup() {
+        if (!variablesEquals(originalVariables, variablesPanel.getVariableListFromModel())) {
+            return;
+        }
+        variablesPanel.setVariableList(group.getVariables() != null ? group.getVariables() : new java.util.ArrayList<>());
+        originalVariables = new java.util.ArrayList<>(variablesPanel.getVariableListFromModel());
+    }
+
     /**
      * 检查数据是否被修改
      */

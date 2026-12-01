@@ -53,6 +53,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 环境变量管理面板
@@ -531,6 +532,42 @@ public class EnvironmentPanel extends UiSingletonPanel {
         Environment env = EnvironmentService.getActiveEnvironment();
         currentEnvironment = env;
         loadVariables(env);
+    }
+
+    /**
+     * 外部（如变量悬浮弹窗）修改了某个环境后，若面板正在展示该环境则重新加载，避免表格旧数据在自动保存时覆盖修改。
+     */
+    public void reloadEnvironmentIfShowing(Environment env) {
+        if (env == null || currentEnvironment == null) {
+            return;
+        }
+        if (currentEnvironment == env || Objects.equals(currentEnvironment.getId(), env.getId())) {
+            loadVariables(env);
+        }
+    }
+
+    /**
+     * 选中指定环境并在变量表格中定位变量。
+     */
+    public void focusVariable(Environment env, String key) {
+        if (env == null) {
+            return;
+        }
+        if (!searchField.getText().isEmpty()) {
+            searchField.setText("");
+        }
+        for (int i = 0; i < environmentListModel.size(); i++) {
+            Environment candidate = environmentListModel.get(i).getEnvironment();
+            if (candidate == env || Objects.equals(candidate.getId(), env.getId())) {
+                environmentList.setSelectedIndex(i);
+                environmentList.ensureIndexIsVisible(i);
+                break;
+            }
+        }
+        if (key != null && !key.isBlank()) {
+            tableSearchField.setText(key);
+            filterTableRows();
+        }
     }
 
     private void loadVariables(Environment env) {

@@ -496,6 +496,19 @@ public final class MessageKeys {
     public static final String VARIABLE_TYPE_GLOBAL = "variable.type.global";
     public static final String VARIABLE_TYPE_BUILT_IN = "variable.type.built_in";
     public static final String VARIABLE_TYPE_UNDEFINED = "variable.type.undefined";
+    public static final String VARIABLE_HOVER_CLICK_TO_EDIT = "variable.hover.click_to_edit";
+    public static final String VARIABLE_HOVER_EDIT_HINT = "variable.hover.edit_hint";
+    public static final String VARIABLE_HOVER_EMPTY_VALUE = "variable.hover.empty_value";
+    public static final String VARIABLE_HOVER_READONLY_RUNTIME = "variable.hover.readonly.runtime";
+    public static final String VARIABLE_HOVER_READONLY_ITERATION_DATA = "variable.hover.readonly.iteration_data";
+    public static final String VARIABLE_HOVER_READONLY_BUILT_IN = "variable.hover.readonly.built_in";
+    public static final String VARIABLE_HOVER_ADD_TO = "variable.hover.add_to";
+    public static final String VARIABLE_HOVER_ADD = "variable.hover.add";
+    public static final String VARIABLE_HOVER_SAVE_FAILED = "variable.hover.save_failed";
+    public static final String VARIABLE_HOVER_SAVED = "variable.hover.saved";
+    public static final String VARIABLE_HOVER_COPIED = "variable.hover.copied";
+    public static final String VARIABLE_HOVER_OPEN_MANAGER = "variable.hover.open_manager";
+    public static final String VARIABLE_HOVER_RESOLVED = "variable.hover.resolved";
     public static final String REQUEST_ASSISTANT_COLLAPSE = "request.assistant.collapse";
     public static final String REQUEST_ASSISTANT_CODE_SNIPPET_TITLE = "request.assistant.code_snippet.title";
     public static final String REQUEST_ASSISTANT_CODE_COPIED = "request.assistant.code_snippet.copied";
@@ -537,6 +550,7 @@ public final class MessageKeys {
     public static final String SHORTCUT_RESET_CONFIRM = "shortcut.reset_confirm";
     public static final String SHORTCUT_RESET_SUCCESS = "shortcut.reset_success";
     public static final String EXIT_APP = "exit.app";
+    public static final String SHORTCUT_TOGGLE_COMMENT = "shortcut.toggle_comment";
     public static final String SETTINGS_SHORTCUTS_TITLE = "settings.shortcuts.title";
     public static final String SHORTCUT_LABEL_FORMAT = "shortcut.label.format";
     public static final String SHORTCUT_DOUBLE_CLICK_HINT = "shortcut.double_click_hint";

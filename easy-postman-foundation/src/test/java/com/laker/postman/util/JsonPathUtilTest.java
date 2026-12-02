@@ -63,36 +63,6 @@ public class JsonPathUtilTest {
     }
 
     @Test
-    public void queryShouldSupportFiltersWithJsonArrayLiterals() {
-        assertTrue(JsonUtil.isStructurallyEqual(
-                JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.city in ['Jazan', 'Mecca'])].id"), "[1]"));
-        assertTrue(JsonUtil.isStructurallyEqual(
-                JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.id in [2, 3])].city"), "[\"Riyadh\"]"));
-    }
-
-    @Test
-    public void queryShouldReturnNullForMissingDefinitePath() {
-        assertNull(JsonPathUtil.queryAsPrettyJson(ORDERS, "$.missing.value"));
-        assertEquals(JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[*].missing").replaceAll("\\s", ""), "[]");
-    }
-
-    @Test
-    public void queryShouldRejectInvalidPathOrJson() {
-        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.price >"));
-        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson("not json", "$.a"));
-        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson(ORDERS, " "));
-    }
-
-    @Test
-    public void queryShouldNotMutateCachedDocument() {
-        JsonPathUtil.JsonPathDocument document = JsonPathUtil.parseDocument("{\"a\":[1,2]}");
-
-        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a.append(9)"), "[1,2,9]"));
-        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a.append(9)"), "[1,2,9]"));
-        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a"), "[1,2]"));
-    }
-
-    @Test
     public void queryShouldPreserveNumberPrecision() {
         String json = "{\"p\":0.1000000000000000055511151231257827,\"q\":12345678901234567.89,"
                 + "\"r\":1.10,\"s\":1e400,\"big\":123456789012345678901234567890}";
@@ -129,6 +99,36 @@ public class JsonPathUtilTest {
         assertEquals(JsonPathUtil.queryAsPrettyJson("null", "$"), "null");
         assertNull(JsonPathUtil.queryAsPrettyJson("null", "$.a"));
         assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson("null", "$.["));
+    }
+
+    @Test
+    public void queryShouldSupportFiltersWithJsonArrayLiterals() {
+        assertTrue(JsonUtil.isStructurallyEqual(
+                JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.city in ['Jazan', 'Mecca'])].id"), "[1]"));
+        assertTrue(JsonUtil.isStructurallyEqual(
+                JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.id in [2, 3])].city"), "[\"Riyadh\"]"));
+    }
+
+    @Test
+    public void queryShouldReturnNullForMissingDefinitePath() {
+        assertNull(JsonPathUtil.queryAsPrettyJson(ORDERS, "$.missing.value"));
+        assertEquals(JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[*].missing").replaceAll("\\s", ""), "[]");
+    }
+
+    @Test
+    public void queryShouldRejectInvalidPathOrJson() {
+        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.price >"));
+        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson("not json", "$.a"));
+        assertThrows(IllegalArgumentException.class, () -> JsonPathUtil.queryAsPrettyJson(ORDERS, " "));
+    }
+
+    @Test
+    public void queryShouldNotMutateCachedDocument() {
+        JsonPathUtil.JsonPathDocument document = JsonPathUtil.parseDocument("{\"a\":[1,2]}");
+
+        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a.append(9)"), "[1,2,9]"));
+        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a.append(9)"), "[1,2,9]"));
+        assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(document, "$.a"), "[1,2]"));
     }
 
     @Test

@@ -3,17 +3,22 @@ package com.laker.postman.util;
 import cn.hutool.core.text.CharSequenceUtil;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +40,58 @@ public class JsonUtil {
             .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, true)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
             .build();
+
+    /**
+     * 展示用的小数序列化：常规量级输出十进制，极端量级保留原写法。
+     * <p>
+     * JsonNode 树由 {@code WRITE_BIGDECIMAL_AS_PLAIN} 负责；而 Hutool、JSONPath 等得到的
+     * 普通 {@code BigDecimal}/{@code Double} 走这里，避免 {@code Double.toString} 把
+     * {@code 277669379.24} 写成 {@code 2.7766937924E8}。
+     * </p>
+     */
+    private static final SimpleModule DISPLAY_NUMBER_MODULE = new SimpleModule("display-numbers")
+            .addSerializer(BigDecimal.class, new DisplayDecimalSerializer())
+            .addSerializer(Double.class, new DisplayDoubleSerializer())
+            .addSerializer(Float.class, new DisplayFloatSerializer());
+
+    /**
+     * 十进制展示；量级过于极端时退回 {@link BigDecimal#toString()},
+     * 避免 {@code 1E+400} 这类值被展开成几百位数字。
+     */
+    private static String displayNumber(BigDecimal value) {
+        int scale = value.scale();
+        return scale < -20 || scale > 40 ? value.toString() : value.toPlainString();
+    }
+
+    private static final class DisplayDecimalSerializer extends ValueSerializer<BigDecimal> {
+        @Override
+        public void serialize(BigDecimal value, JsonGenerator gen, SerializationContext ctxt) {
+            gen.writeNumber(displayNumber(value));
+        }
+    }
+
+    private static final class DisplayDoubleSerializer extends ValueSerializer<Double> {
+        @Override
+        public void serialize(Double value, JsonGenerator gen, SerializationContext ctxt) {
+            if (value == null || !Double.isFinite(value)) {
+                gen.writeString(String.valueOf(value));
+                return;
+            }
+            gen.writeNumber(displayNumber(BigDecimal.valueOf(value)));
+        }
+    }
+
+    private static final class DisplayFloatSerializer extends ValueSerializer<Float> {
+        @Override
+        public void serialize(Float value, JsonGenerator gen, SerializationContext ctxt) {
+            if (value == null || !Float.isFinite(value)) {
+                gen.writeString(String.valueOf(value));
+                return;
+            }
+            gen.writeNumber(displayNumber(new BigDecimal(Float.toString(value))));
+        }
+    }
+
     /**
      * 仅用于将外部 JSON 文本展示为可读格式；不能让此显示策略影响 JSONPath 和常规对象序列化。
      */
@@ -42,11 +99,17 @@ public class JsonUtil {
             // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
             .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+            .addModule(DISPLAY_NUMBER_MODULE)
             .build();
 
     /** 供同包工具基于统一配置（注释支持、美化格式）派生专用 mapper。 */
     static JsonMapper sharedMapper() {
         return mapper;
+    }
+
+    /** 展示专用 mapper：数值保留十进制写法，仅用于 UI 输出。 */
+    static JsonMapper sharedDisplayMapper() {
+        return prettyMapper;
     }
 
     /**
@@ -178,7 +241,8 @@ public class JsonUtil {
      * @return json
      */
     public static String toJsonPrettyStr(Object object) {
-        return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(object);
+        // 展示/序列化统一走十进制策略：BigDecimal、Double、Float 的数值写法与 String 重载保持一致
+        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(object);
     }
 
     /**

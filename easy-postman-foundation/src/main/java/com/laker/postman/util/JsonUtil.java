@@ -4,10 +4,12 @@ import cn.hutool.core.text.CharSequenceUtil;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.json.JsonReadFeature;
+import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -31,6 +33,9 @@ public class JsonUtil {
             .withArrayIndenter(DEFAULT_INDENTER);
     private static final JsonMapper mapper = JsonMapper.builder()
             .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, true)
+            // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
+            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
             .build();
 

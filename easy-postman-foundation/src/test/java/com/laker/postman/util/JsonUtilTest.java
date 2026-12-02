@@ -40,6 +40,19 @@ public class JsonUtilTest {
                 }""");
     }
 
+    @Test(description = "JSON 格式化不应把普通十进制改写为科学计数法")
+    public void prettyPrintShouldKeepDecimalValuesInPlainNotation() {
+        String formatted = JsonUtil.toJsonPrettyStr("""
+                {"amount":277669379.24,"small":0.0000001234,"scale":1.2300}""");
+
+        assertEquals(formatted, """
+                {
+                    "amount": 277669379.24,
+                    "small": 0.0000001234,
+                    "scale": 1.2300
+                }""");
+    }
+
     @Test(description = "JSON 结构比较应忽略对象字段顺序，但保留数组顺序")
     public void structurallyEqualShouldCompareParsedJson() {
         assertTrue(JsonUtil.isStructurallyEqual("{\"a\":1,\"b\":[2,3]}", "{\"b\":[2,3],\"a\":1}"));

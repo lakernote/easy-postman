@@ -3,113 +3,49 @@ package com.laker.postman.util;
 import cn.hutool.core.text.CharSequenceUtil;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
-import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.json.JsonReadFeature;
-import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.SerializationContext;
-import tools.jackson.databind.ValueSerializer;
-import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * Json 工具类
+ * JSON 存储与解析入口：负责落盘、传输、结构比较等“机器语义”。
+ * <p>
+ * 展示相关的输出（十进制记法、保留小数末尾零、注释排版）请使用 {@link JsonDisplayUtil}，
+ * 两者不能互相顶替：把展示策略带进落盘会改变用户文件内容。
+ * </p>
  */
 @UtilityClass
 public class JsonUtil {
     /**
-     * JsonMapper 自定义 json 美化格式，4 个空格缩进，属性名后不加空格，属性值前加空格
-     * 支持解析带注释的 JSON（JSON5）
+     * 4 个空格缩进，属性名后不加空格，属性值前加空格；支持解析带注释的 JSON（JSON5）。
      */
     private static final DefaultIndenter DEFAULT_INDENTER = new DefaultIndenter("    ", "\n");
     private static final DefaultPrettyPrinter DEFAULT_PRETTY_PRINTER = new DefaultPrettyPrinter(
             Separators.createDefaultInstance().withObjectNameValueSpacing(Separators.Spacing.AFTER))
             .withObjectIndenter(DEFAULT_INDENTER)
             .withArrayIndenter(DEFAULT_INDENTER);
-    private static final JsonMapper mapper = JsonMapper.builder()
+
+    /**
+     * 存储/解析专用 mapper：不做任何数值记法改写，落盘内容与改造前逐字节一致。
+     */
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, true)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
             .build();
 
-    /**
-     * 展示用的小数序列化：常规量级输出十进制，极端量级保留原写法。
-     * <p>
-     * JsonNode 树由 {@code WRITE_BIGDECIMAL_AS_PLAIN} 负责；而 Hutool、JSONPath 等得到的
-     * 普通 {@code BigDecimal}/{@code Double} 走这里，避免 {@code Double.toString} 把
-     * {@code 277669379.24} 写成 {@code 2.7766937924E8}。
-     * </p>
-     */
-    private static final SimpleModule DISPLAY_NUMBER_MODULE = new SimpleModule("display-numbers")
-            .addSerializer(BigDecimal.class, new DisplayDecimalSerializer())
-            .addSerializer(Double.class, new DisplayDoubleSerializer())
-            .addSerializer(Float.class, new DisplayFloatSerializer());
-
-    /**
-     * 十进制展示；量级过于极端时退回 {@link BigDecimal#toString()},
-     * 避免 {@code 1E+400} 这类值被展开成几百位数字。
-     */
-    private static String displayNumber(BigDecimal value) {
-        int scale = value.scale();
-        return scale < -20 || scale > 40 ? value.toString() : value.toPlainString();
+    /** 存储 mapper，供同包工具（JSONPath、展示工具）派生各自的专用配置。 */
+    static JsonMapper storageMapper() {
+        return JSON_MAPPER;
     }
 
-    private static final class DisplayDecimalSerializer extends ValueSerializer<BigDecimal> {
-        @Override
-        public void serialize(BigDecimal value, JsonGenerator gen, SerializationContext ctxt) {
-            gen.writeNumber(displayNumber(value));
-        }
-    }
-
-    private static final class DisplayDoubleSerializer extends ValueSerializer<Double> {
-        @Override
-        public void serialize(Double value, JsonGenerator gen, SerializationContext ctxt) {
-            if (value == null || !Double.isFinite(value)) {
-                gen.writeString(String.valueOf(value));
-                return;
-            }
-            gen.writeNumber(displayNumber(BigDecimal.valueOf(value)));
-        }
-    }
-
-    private static final class DisplayFloatSerializer extends ValueSerializer<Float> {
-        @Override
-        public void serialize(Float value, JsonGenerator gen, SerializationContext ctxt) {
-            if (value == null || !Float.isFinite(value)) {
-                gen.writeString(String.valueOf(value));
-                return;
-            }
-            gen.writeNumber(displayNumber(new BigDecimal(Float.toString(value))));
-        }
-    }
-
-    /**
-     * 仅用于将外部 JSON 文本展示为可读格式；不能让此显示策略影响 JSONPath 和常规对象序列化。
-     */
-    private static final JsonMapper prettyMapper = mapper.rebuild()
-            // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
-            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
-            .addModule(DISPLAY_NUMBER_MODULE)
-            .build();
-
-    /** 供同包工具基于统一配置（注释支持、美化格式）派生专用 mapper。 */
-    static JsonMapper sharedMapper() {
-        return mapper;
-    }
-
-    /** 展示专用 mapper：数值保留十进制写法，仅用于 UI 输出。 */
-    static JsonMapper sharedDisplayMapper() {
-        return prettyMapper;
+    /** 缩进单位，展示输出复用同一套排版规则。 */
+    static String indentUnit() {
+        return DEFAULT_INDENTER.getIndent();
     }
 
     /**
@@ -118,7 +54,7 @@ public class JsonUtil {
      * @return ObjectNode
      */
     public static ObjectNode createJsonNode() {
-        return mapper.createObjectNode();
+        return JSON_MAPPER.createObjectNode();
     }
 
     /**
@@ -127,17 +63,35 @@ public class JsonUtil {
      * @return ArrayNode
      */
     public static ArrayNode createArrayNode() {
-        return mapper.createArrayNode();
+        return JSON_MAPPER.createArrayNode();
     }
 
     /**
-     * 对象转json
+     * 对象转紧凑 json（落盘、传输、比较用）
      *
      * @param object 待转换的对象
      * @return json
      */
+    public static String toJson(Object object) {
+        return JSON_MAPPER.writeValueAsString(object);
+    }
+
+    /**
+     * @deprecated 名字无法表达“紧凑”语义，改用 {@link #toJson(Object)}。
+     */
+    @Deprecated(since = "6.4.0", forRemoval = true)
     public static String toJsonStr(Object object) {
-        return mapper.writeValueAsString(object);
+        return toJson(object);
+    }
+
+    /**
+     * 对象转美化 json（落盘用）：只调整排版，不改变数值记法。
+     *
+     * @param object 待转换的对象
+     * @return json
+     */
+    public static String toPrettyJson(Object object) {
+        return JSON_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(object);
     }
 
     /**
@@ -150,7 +104,7 @@ public class JsonUtil {
         if (text == null) {
             return null;
         }
-        String json = mapper.writeValueAsString(text);
+        String json = JSON_MAPPER.writeValueAsString(text);
         return json.length() >= 2 ? json.substring(1, json.length() - 1) : json;
     }
 
@@ -221,28 +175,19 @@ public class JsonUtil {
     }
 
     /**
-     * json 字符串美化
-     *
-     * @param json 待转换的 json 字符串
-     * @return json
+     * @deprecated 展示语义已拆到 {@link JsonDisplayUtil#pretty(String)}。
      */
+    @Deprecated(since = "6.4.0", forRemoval = true)
     public static String toJsonPrettyStr(String json) {
-        JsonNode rootNode = prettyMapper.readTree(json);
-        if (containsJsonComment(json)) {
-            return formatJsonWithComments(json);
-        }
-        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+        return JsonDisplayUtil.pretty(json);
     }
 
     /**
-     * json对象美化
-     *
-     * @param object 待转换的对象
-     * @return json
+     * @deprecated 展示语义已拆到 {@link JsonDisplayUtil#pretty(Object)}，存储语义用 {@link #toPrettyJson(Object)}。
      */
+    @Deprecated(since = "6.4.0", forRemoval = true)
     public static String toJsonPrettyStr(Object object) {
-        // 展示/序列化统一走十进制策略：BigDecimal、Double、Float 的数值写法与 String 重载保持一致
-        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(object);
+        return toPrettyJson(object);
     }
 
     /**
@@ -252,7 +197,7 @@ public class JsonUtil {
      * @return 清理后的 json
      */
     public static String cleanJsonComments(String json) {
-        return mapper.readTree(json).toString();
+        return JSON_MAPPER.readTree(json).toString();
     }
 
 
@@ -265,7 +210,7 @@ public class JsonUtil {
     public static boolean isTypeJSON(String json) {
         if (CharSequenceUtil.isBlank(json)) return false;
         try {
-            JsonNode rootNode = mapper.readTree(json);
+            JsonNode rootNode = JSON_MAPPER.readTree(json);
             // 严格校验：只有是JSON对象或JSON数组时才返回true
             return rootNode.isObject() || rootNode.isArray();
         } catch (JacksonException e) {
@@ -279,8 +224,8 @@ public class JsonUtil {
     public static boolean isStructurallyEqual(String left, String right) {
         if (CharSequenceUtil.isBlank(left) || CharSequenceUtil.isBlank(right)) return false;
         try {
-            JsonNode leftNode = mapper.readTree(left);
-            JsonNode rightNode = mapper.readTree(right);
+            JsonNode leftNode = JSON_MAPPER.readTree(left);
+            JsonNode rightNode = JSON_MAPPER.readTree(right);
             boolean structured = (leftNode.isObject() || leftNode.isArray())
                     && (rightNode.isObject() || rightNode.isArray());
             return structured && leftNode.equals(rightNode);
@@ -296,7 +241,7 @@ public class JsonUtil {
      * @return JsonNode
      */
     public static JsonNode readTree(String json) {
-        return mapper.readTree(json);
+        return JSON_MAPPER.readTree(json);
     }
 
     /**
@@ -311,7 +256,7 @@ public class JsonUtil {
         if (object == null) {
             return null;
         }
-        return mapper.readValue(mapper.writeValueAsBytes(object), clazz);
+        return JSON_MAPPER.readValue(JSON_MAPPER.writeValueAsBytes(object), clazz);
     }
 
     /**
@@ -323,368 +268,7 @@ public class JsonUtil {
      * @return 转换结果
      */
     public static <T> T convertValue(Object fromValue, Class<T> toValueType) {
-        return mapper.convertValue(fromValue, toValueType);
-    }
-
-    private static boolean containsJsonComment(String json) {
-        if (json == null || json.length() < 2) {
-            return false;
-        }
-
-        boolean inString = false;
-        boolean escaping = false;
-        for (int i = 0; i < json.length(); i++) {
-            char current = json.charAt(i);
-            if (inString) {
-                if (escaping) {
-                    escaping = false;
-                } else if (current == '\\') {
-                    escaping = true;
-                } else if (current == '"') {
-                    inString = false;
-                }
-                continue;
-            }
-
-            if (current == '"') {
-                inString = true;
-                continue;
-            }
-            if (current == '/' && i + 1 < json.length()) {
-                char next = json.charAt(i + 1);
-                if (next == '/' || next == '*') {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static String formatJsonWithComments(String json) {
-        List<JsonFormatToken> tokens = tokenizeJsonWithComments(json);
-        StringBuilder formatted = new StringBuilder(json.length());
-        int indentLevel = 0;
-        boolean atLineStart = true;
-
-        for (int i = 0; i < tokens.size(); i++) {
-            JsonFormatToken token = tokens.get(i);
-            JsonFormatToken previous = i > 0 ? tokens.get(i - 1) : null;
-            JsonFormatToken next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
-            switch (token.type()) {
-                case OPEN_OBJECT, OPEN_ARRAY -> {
-                    atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-                    formatted.append(token.text());
-                    atLineStart = false;
-                    indentLevel++;
-                    if (isMatchingClose(token, next)) {
-                        continue;
-                    }
-                    if (isLineCommentOnSameLine(token, next)) {
-                        formatted.append(' ');
-                    } else {
-                        atLineStart = appendNewLine(formatted);
-                    }
-                }
-                case CLOSE_OBJECT, CLOSE_ARRAY -> {
-                    indentLevel = Math.max(0, indentLevel - 1);
-                    if (!isMatchingClose(previous, token) && !atLineStart) {
-                        atLineStart = appendNewLine(formatted);
-                    }
-                    atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-                    formatted.append(token.text());
-                    atLineStart = false;
-                }
-                case COLON -> {
-                    formatted.append(": ");
-                    atLineStart = false;
-                }
-                case COMMA -> {
-                    atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-                    formatted.append(',');
-                    atLineStart = false;
-                    if (isLineCommentOnSameLine(token, next)) {
-                        formatted.append(' ');
-                    } else {
-                        atLineStart = appendNewLine(formatted);
-                    }
-                }
-                case LINE_COMMENT -> {
-                    atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-                    appendSpaceIfNeeded(formatted);
-                    formatted.append(token.text().trim());
-                    atLineStart = appendNewLine(formatted);
-                }
-                case BLOCK_COMMENT -> atLineStart = appendBlockComment(formatted, token.text(), indentLevel, atLineStart);
-                case VALUE -> {
-                    atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-                    formatted.append(token.text());
-                    atLineStart = false;
-                }
-            }
-        }
-
-        trimTrailingNewLines(formatted);
-        return formatted.toString();
-    }
-
-    private static boolean isMatchingClose(JsonFormatToken token, JsonFormatToken next) {
-        return next != null
-                && ((token.type() == JsonFormatTokenType.OPEN_OBJECT && next.type() == JsonFormatTokenType.CLOSE_OBJECT)
-                || (token.type() == JsonFormatTokenType.OPEN_ARRAY && next.type() == JsonFormatTokenType.CLOSE_ARRAY));
-    }
-
-    private static boolean isLineCommentOnSameLine(JsonFormatToken token, JsonFormatToken next) {
-        return next != null
-                && next.type() == JsonFormatTokenType.LINE_COMMENT
-                && token.endLine() == next.startLine();
-    }
-
-    private static boolean appendIndentIfNeeded(StringBuilder formatted, int indentLevel, boolean atLineStart) {
-        if (!atLineStart) {
-            return false;
-        }
-        formatted.append(DEFAULT_INDENTER.getIndent().repeat(Math.max(0, indentLevel)));
-        return false;
-    }
-
-    private static boolean appendNewLine(StringBuilder formatted) {
-        trimTrailingSpaces(formatted);
-        if (formatted.length() == 0 || formatted.charAt(formatted.length() - 1) != '\n') {
-            formatted.append('\n');
-        }
-        return true;
-    }
-
-    private static void appendSpaceIfNeeded(StringBuilder formatted) {
-        if (formatted.length() == 0) {
-            return;
-        }
-        char last = formatted.charAt(formatted.length() - 1);
-        if (!Character.isWhitespace(last)) {
-            formatted.append(' ');
-        }
-    }
-
-    private static boolean appendBlockComment(StringBuilder formatted, String comment, int indentLevel, boolean atLineStart) {
-        boolean standalone = atLineStart;
-        if (comment.indexOf('\n') >= 0 || comment.indexOf('\r') >= 0) {
-            if (!atLineStart) {
-                atLineStart = appendNewLine(formatted);
-            }
-            String normalized = comment.replace("\r\n", "\n").replace('\r', '\n');
-            String[] lines = normalized.split("\n", -1);
-            for (String line : lines) {
-                if (line.isEmpty()) {
-                    continue;
-                }
-                appendIndentIfNeeded(formatted, indentLevel, true);
-                formatted.append(line.stripLeading());
-                atLineStart = appendNewLine(formatted);
-            }
-            return atLineStart;
-        }
-
-        atLineStart = appendIndentIfNeeded(formatted, indentLevel, atLineStart);
-        appendSpaceIfNeeded(formatted);
-        formatted.append(comment.trim());
-        if (standalone) {
-            return appendNewLine(formatted);
-        }
-        return false;
-    }
-
-    private static void trimTrailingSpaces(StringBuilder formatted) {
-        while (formatted.length() > 0) {
-            char last = formatted.charAt(formatted.length() - 1);
-            if (last != ' ' && last != '\t') {
-                return;
-            }
-            formatted.deleteCharAt(formatted.length() - 1);
-        }
-    }
-
-    private static void trimTrailingNewLines(StringBuilder formatted) {
-        while (formatted.length() > 0) {
-            char last = formatted.charAt(formatted.length() - 1);
-            if (last != '\n' && last != '\r') {
-                return;
-            }
-            formatted.deleteCharAt(formatted.length() - 1);
-        }
-    }
-
-    private static List<JsonFormatToken> tokenizeJsonWithComments(String json) {
-        List<JsonFormatToken> tokens = new ArrayList<>();
-        int line = 1;
-        int index = 0;
-        while (index < json.length()) {
-            char current = json.charAt(index);
-            if (Character.isWhitespace(current)) {
-                if (current == '\r') {
-                    if (index + 1 < json.length() && json.charAt(index + 1) == '\n') {
-                        index++;
-                    }
-                    line++;
-                } else if (current == '\n') {
-                    line++;
-                }
-                index++;
-                continue;
-            }
-
-            int startLine = line;
-            switch (current) {
-                case '{' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.OPEN_OBJECT, "{", startLine, startLine));
-                    index++;
-                }
-                case '}' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.CLOSE_OBJECT, "}", startLine, startLine));
-                    index++;
-                }
-                case '[' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.OPEN_ARRAY, "[", startLine, startLine));
-                    index++;
-                }
-                case ']' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.CLOSE_ARRAY, "]", startLine, startLine));
-                    index++;
-                }
-                case ':' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.COLON, ":", startLine, startLine));
-                    index++;
-                }
-                case ',' -> {
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.COMMA, ",", startLine, startLine));
-                    index++;
-                }
-                case '"' -> {
-                    TokenReadResult result = readJsonString(json, index, line);
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.VALUE, result.text(), startLine, result.endLine()));
-                    index = result.nextIndex();
-                    line = result.endLine();
-                }
-                case '/' -> {
-                    if (index + 1 < json.length() && json.charAt(index + 1) == '/') {
-                        TokenReadResult result = readLineComment(json, index, line);
-                        tokens.add(new JsonFormatToken(JsonFormatTokenType.LINE_COMMENT, result.text(), startLine, result.endLine()));
-                        index = result.nextIndex();
-                    } else if (index + 1 < json.length() && json.charAt(index + 1) == '*') {
-                        TokenReadResult result = readBlockComment(json, index, line);
-                        tokens.add(new JsonFormatToken(JsonFormatTokenType.BLOCK_COMMENT, result.text(), startLine, result.endLine()));
-                        index = result.nextIndex();
-                        line = result.endLine();
-                    } else {
-                        TokenReadResult result = readJsonLiteral(json, index, line);
-                        tokens.add(new JsonFormatToken(JsonFormatTokenType.VALUE, result.text(), startLine, result.endLine()));
-                        index = result.nextIndex();
-                    }
-                }
-                default -> {
-                    TokenReadResult result = readJsonLiteral(json, index, line);
-                    tokens.add(new JsonFormatToken(JsonFormatTokenType.VALUE, result.text(), startLine, result.endLine()));
-                    index = result.nextIndex();
-                }
-            }
-        }
-        return tokens;
-    }
-
-    private static TokenReadResult readJsonString(String json, int startIndex, int startLine) {
-        boolean escaping = false;
-        int line = startLine;
-        int index = startIndex + 1;
-        while (index < json.length()) {
-            char current = json.charAt(index);
-            if (current == '\r') {
-                if (index + 1 < json.length() && json.charAt(index + 1) == '\n') {
-                    index++;
-                }
-                line++;
-            } else if (current == '\n') {
-                line++;
-            }
-
-            if (escaping) {
-                escaping = false;
-            } else if (current == '\\') {
-                escaping = true;
-            } else if (current == '"') {
-                index++;
-                break;
-            }
-            index++;
-        }
-        return new TokenReadResult(json.substring(startIndex, index), index, line);
-    }
-
-    private static TokenReadResult readLineComment(String json, int startIndex, int startLine) {
-        int index = startIndex + 2;
-        while (index < json.length() && json.charAt(index) != '\n' && json.charAt(index) != '\r') {
-            index++;
-        }
-        return new TokenReadResult(json.substring(startIndex, index), index, startLine);
-    }
-
-    private static TokenReadResult readBlockComment(String json, int startIndex, int startLine) {
-        int line = startLine;
-        int index = startIndex + 2;
-        while (index < json.length()) {
-            char current = json.charAt(index);
-            if (current == '\r') {
-                if (index + 1 < json.length() && json.charAt(index + 1) == '\n') {
-                    index++;
-                }
-                line++;
-            } else if (current == '\n') {
-                line++;
-            }
-            if (current == '*' && index + 1 < json.length() && json.charAt(index + 1) == '/') {
-                index += 2;
-                break;
-            }
-            index++;
-        }
-        return new TokenReadResult(json.substring(startIndex, index), index, line);
-    }
-
-    private static TokenReadResult readJsonLiteral(String json, int startIndex, int startLine) {
-        int index = startIndex;
-        while (index < json.length()) {
-            char current = json.charAt(index);
-            if (Character.isWhitespace(current)
-                    || current == '{'
-                    || current == '}'
-                    || current == '['
-                    || current == ']'
-                    || current == ':'
-                    || current == ','
-                    || current == '"'
-                    || (current == '/' && index + 1 < json.length()
-                    && (json.charAt(index + 1) == '/' || json.charAt(index + 1) == '*'))) {
-                break;
-            }
-            index++;
-        }
-        return new TokenReadResult(json.substring(startIndex, index), index, startLine);
-    }
-
-    private enum JsonFormatTokenType {
-        OPEN_OBJECT,
-        CLOSE_OBJECT,
-        OPEN_ARRAY,
-        CLOSE_ARRAY,
-        COLON,
-        COMMA,
-        LINE_COMMENT,
-        BLOCK_COMMENT,
-        VALUE
-    }
-
-    private record JsonFormatToken(JsonFormatTokenType type, String text, int startLine, int endLine) {
-    }
-
-    private record TokenReadResult(String text, int nextIndex, int endLine) {
+        return JSON_MAPPER.convertValue(fromValue, toValueType);
     }
 
 }

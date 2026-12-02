@@ -38,7 +38,7 @@ public class JsonPathUtil {
      * 既与过滤表达式中由 json-smart 解析的数组/对象字面量（Double）保持相等，又不丢失
      * double 无法表示的原始精度（如 0.1000000000000000055、12345678901234567.89、1e400）。
      */
-    private static final JsonMapper QUERY_MAPPER = JsonUtil.sharedMapper().rebuild()
+    private static final JsonMapper QUERY_MAPPER = JsonUtil.storageMapper().rebuild()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
 
@@ -116,8 +116,8 @@ public class JsonPathUtil {
         }
         BoundedWriter writer = new BoundedWriter(maxResultChars);
         try {
-            // 展示专用 mapper：把 normalizeNumbers 得到的 double 按十进制输出，避免 2.7766937924E8 这类改写
-            JsonUtil.sharedDisplayMapper().writerWithDefaultPrettyPrinter().writeValue(writer, result);
+            // 展示输出：把 normalizeNumbers 得到的 double 按十进制写出，避免 2.7766937924E8 这类改写
+            JsonDisplayUtil.prettyWriter(writer, result);
         } catch (RuntimeException e) {
             if (writer.exceeded) {
                 throw new ResultTooLargeException(maxResultChars);

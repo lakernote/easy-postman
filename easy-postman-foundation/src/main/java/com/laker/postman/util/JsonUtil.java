@@ -4,10 +4,12 @@ import cn.hutool.core.text.CharSequenceUtil;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.json.JsonReadFeature;
+import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -32,6 +34,14 @@ public class JsonUtil {
     private static final JsonMapper mapper = JsonMapper.builder()
             .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, true)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
+            .build();
+    /**
+     * 仅用于将外部 JSON 文本展示为可读格式；不能让此显示策略影响 JSONPath 和常规对象序列化。
+     */
+    private static final JsonMapper prettyMapper = mapper.rebuild()
+            // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
+            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
             .build();
 
     /** 供同包工具基于统一配置（注释支持、美化格式）派生专用 mapper。 */
@@ -154,11 +164,11 @@ public class JsonUtil {
      * @return json
      */
     public static String toJsonPrettyStr(String json) {
-        JsonNode rootNode = mapper.readTree(json);
+        JsonNode rootNode = prettyMapper.readTree(json);
         if (containsJsonComment(json)) {
             return formatJsonWithComments(json);
         }
-        return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
     }
 
     /**

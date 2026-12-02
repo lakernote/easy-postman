@@ -38,6 +38,14 @@ public class JsonUtil {
             .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
             .build();
+    /**
+     * 仅用于将外部 JSON 文本展示为可读格式；不能让此显示策略影响 JSONPath 和常规对象序列化。
+     */
+    private static final JsonMapper prettyMapper = mapper.rebuild()
+            // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
+            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+            .build();
 
     /** 供同包工具基于统一配置（注释支持、美化格式）派生专用 mapper。 */
     static JsonMapper sharedMapper() {
@@ -159,11 +167,11 @@ public class JsonUtil {
      * @return json
      */
     public static String toJsonPrettyStr(String json) {
-        JsonNode rootNode = mapper.readTree(json);
+        JsonNode rootNode = prettyMapper.readTree(json);
         if (containsJsonComment(json)) {
             return formatJsonWithComments(json);
         }
-        return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
     }
 
     /**

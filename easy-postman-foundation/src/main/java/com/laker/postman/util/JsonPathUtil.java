@@ -116,7 +116,8 @@ public class JsonPathUtil {
         }
         BoundedWriter writer = new BoundedWriter(maxResultChars);
         try {
-            QUERY_MAPPER.writerWithDefaultPrettyPrinter().writeValue(writer, result);
+            // 展示专用 mapper：把 normalizeNumbers 得到的 double 按十进制输出，避免 2.7766937924E8 这类改写
+            JsonUtil.sharedDisplayMapper().writerWithDefaultPrettyPrinter().writeValue(writer, result);
         } catch (RuntimeException e) {
             if (writer.exceeded) {
                 throw new ResultTooLargeException(maxResultChars);

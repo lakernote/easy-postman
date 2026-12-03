@@ -52,18 +52,6 @@ public class JsonPathUtilTest {
     }
 
     @Test
-    public void queryShouldPrintLargeAndSmallDecimalsWithoutScientificNotation() {
-        String json = "{\"amount\":277669379.24,\"small\":0.0000001234,"
-                + "\"items\":[{\"amount\":277669379.24}]}";
-
-        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.amount"), "277669379.24");
-        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.small"), "0.0000001234");
-        assertTrue(JsonUtil.isStructurallyEqual(
-                JsonPathUtil.queryAsPrettyJson(json, "$.items[*].amount"), "[277669379.24]"));
-        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.items[0].amount"), "277669379.24");
-    }
-
-    @Test
     public void queryShouldSupportFiltersRecursiveDescentAndUnicode() {
         assertTrue(JsonUtil.isStructurallyEqual(
                 JsonPathUtil.queryAsPrettyJson(ORDERS, "$.data[?(@.price > 10)].id"), "[2]"));
@@ -116,6 +104,32 @@ public class JsonPathUtilTest {
         assertTrue(JsonUtil.isStructurallyEqual(JsonPathUtil.queryAsPrettyJson(
                 "{\"items\":[{\"id\":1,\"price\":1.10},{\"id\":2,\"price\":0.99}]}",
                 "$.items[?(@.price > 1.05)].id"), "[1]"));
+    }
+
+    @Test
+    public void queryShouldDisplayDecimalsInScalarAndArrayResults() {
+        String json = "{\"values\":[277669379.24,0.0000001234,0.0000001234567890123456789]}";
+
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[0]"), "277669379.24");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[1]"), "0.0000001234");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[*]"), """
+                [
+                    277669379.24,
+                    0.0000001234,
+                    0.0000001234567890123456789
+                ]""");
+    }
+
+    @Test
+    public void queryShouldCapDecimalExpansionAndEnforceResultLimit() {
+        JsonPathUtil.JsonPathDocument document = JsonPathUtil.parseDocument(
+                "{\"atLimit\":1e-62,\"overLimit\":-1e-62,\"huge\":1e10000}");
+
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.atLimit"), "0." + "0".repeat(61) + "1");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.overLimit"), "-1E-62");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.huge"), "1E+10000");
+        assertThrows(JsonPathUtil.ResultTooLargeException.class,
+                () -> JsonPathUtil.queryAsPrettyJson(document, "$.atLimit", 63));
     }
 
     @Test

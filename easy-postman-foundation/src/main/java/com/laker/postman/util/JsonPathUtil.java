@@ -14,8 +14,13 @@ import com.jayway.jsonpath.spi.mapper.MappingException;
 import com.jayway.jsonpath.spi.mapper.MappingProvider;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 import java.io.InputStream;
 import java.io.Writer;
@@ -33,14 +38,41 @@ import java.util.regex.Pattern;
 @UtilityClass
 public class JsonPathUtil {
 
+    private static final int MAX_PLAIN_NUMBER_CHARS = 64;
+
     /**
      * 小数先解析为 BigDecimal，再由 {@link #normalizeNumbers(Object)} 把 double 能精确表示的值转为 Double：
      * 既与过滤表达式中由 json-smart 解析的数组/对象字面量（Double）保持相等，又不丢失
      * double 无法表示的原始精度（如 0.1000000000000000055、12345678901234567.89、1e400）。
      */
-    private static final JsonMapper QUERY_MAPPER = JsonUtil.storageMapper().rebuild()
+    private static final JsonMapper QUERY_MAPPER = JsonUtil.sharedMapper().rebuild()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
+
+    private static final ObjectWriter RESULT_WRITER = JsonUtil.sharedMapper().rebuild()
+            .addModule(new SimpleModule("jsonpath-result-numbers")
+                    .addSerializer(BigDecimal.class, new ValueSerializer<BigDecimal>() {
+                        @Override
+                        public void serialize(BigDecimal value, JsonGenerator generator, SerializationContext context) {
+                            generator.writeNumber(toDisplayNumber(value));
+                        }
+                    })
+                    .addSerializer(Double.class, new ValueSerializer<Double>() {
+                        @Override
+                        public void serialize(Double value, JsonGenerator generator, SerializationContext context) {
+                            if (!Double.isFinite(value)) {
+                                generator.writeNumber(value);
+                                return;
+                            }
+                            String number = Double.toString(value);
+                            if (number.indexOf('E') >= 0) {
+                                number = toDisplayNumber(new BigDecimal(number).stripTrailingZeros());
+                            }
+                            generator.writeNumber(number);
+                        }
+                    }))
+            .build()
+            .writerWithDefaultPrettyPrinter();
 
     private static final Configuration QUERY_CONFIGURATION = Configuration.builder()
             .jsonProvider(new JacksonValueJsonProvider())
@@ -116,8 +148,7 @@ public class JsonPathUtil {
         }
         BoundedWriter writer = new BoundedWriter(maxResultChars);
         try {
-            // 展示输出：把 normalizeNumbers 得到的 double 按十进制写出，避免 2.7766937924E8 这类改写
-            JsonDisplayUtil.prettyWriter(writer, result);
+            RESULT_WRITER.writeValue(writer, result);
         } catch (RuntimeException e) {
             if (writer.exceeded) {
                 throw new ResultTooLargeException(maxResultChars);
@@ -125,6 +156,13 @@ public class JsonPathUtil {
             throw e;
         }
         return writer.toString();
+    }
+
+    private static String toDisplayNumber(BigDecimal decimal) {
+        long scale = decimal.scale();
+        long wholeDigits = Math.max(1, decimal.precision() - scale);
+        long length = wholeDigits + (scale > 0 ? 1 + scale : 0) + (decimal.signum() < 0 ? 1 : 0);
+        return length <= MAX_PLAIN_NUMBER_CHARS ? decimal.toPlainString() : decimal.toString();
     }
 
     /** 查询结果超过调用方指定的大小上限。 */

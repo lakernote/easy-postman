@@ -18,6 +18,7 @@ import lombok.Getter;
 import org.fife.ui.rsyntaxtextarea.RSyntaxDocument;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
+import tools.jackson.core.JacksonException;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -908,15 +909,14 @@ public class ResponseBodyPanel extends JPanel {
         }
     }
 
-    private String formatJson(String json, boolean sortKeys) throws Exception {
+    private String formatJson(String json, boolean sortKeys) {
         if (!sortKeys) {
             return JsonUtil.toJsonPrettyStr(json);
         }
         try {
-            Object parsed = cn.hutool.json.JSONUtil.parse(json);
-            return JsonUtil.toJsonPrettyStr(sortJsonValue(parsed));
-        } catch (Exception parseFailure) {
-            // JsonUtil accepts commented JSON; keep that existing behavior if Hutool cannot parse it.
+            return JsonUtil.toJsonPrettyStrWithSortedKeys(json);
+        } catch (JacksonException parseFailure) {
+            // 普通美化也支持带注释的 JSON 和标量值。
             return JsonUtil.toJsonPrettyStr(json);
         }
     }
@@ -930,22 +930,6 @@ public class ResponseBodyPanel extends JPanel {
             autoSortJsonKeysButton.setIcon(IconUtil.createThemed(
                     iconPath, IconUtil.SIZE_SMALL, IconUtil.SIZE_SMALL));
         }
-    }
-
-    private Object sortJsonValue(Object value) {
-        if (value instanceof cn.hutool.json.JSONObject object) {
-            cn.hutool.json.JSONObject sorted = new cn.hutool.json.JSONObject(true);
-            object.keySet().stream().sorted().forEach(key -> sorted.set(key, sortJsonValue(object.get(key))));
-            return sorted;
-        }
-        if (value instanceof cn.hutool.json.JSONArray array) {
-            cn.hutool.json.JSONArray sorted = new cn.hutool.json.JSONArray();
-            for (Object item : array) {
-                sorted.add(sortJsonValue(item));
-            }
-            return sorted;
-        }
-        return value;
     }
 
     @Override

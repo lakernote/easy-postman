@@ -1,44 +1,90 @@
 package com.laker.postman.util;
 
 import org.testng.annotations.Test;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
+import tools.jackson.core.JacksonException;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 public class JsonUtilTest {
 
-    @Test(description = "存储用紧凑输出保持既有记法，不做十进制改写")
-    public void compactJsonShouldKeepRawNumberNotation() {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("ratio", 1.234e-7);
-
-        assertEquals(JsonUtil.toJson(payload), "{\"ratio\":1.234E-7}");
-    }
-
-    @Test(description = "落盘用的对象美化只改排版，不改数字记法")
-    public void prettyJsonForStorageShouldNotChangeNumberNotation() {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("ratio", 1.234e-7);
-        payload.put("tiny", 0.0000001234);
-
-        assertEquals(JsonUtil.toPrettyJson(payload), """
+    @Test(description = "JSON 格式化应保留 JSON5/JSONC 风格注释")
+    public void prettyPrintShouldPreserveJsonComments() {
+        String formatted = JsonUtil.toJsonPrettyStr("""
                 {
-                    "ratio": 1.234E-7,
-                    "tiny": 1.234E-7
+                  // request metadata
+                  "url": "https://example.com/api", // keep inline
+                  "nested": {
+                    "enabled": true // keep tail
+                  }
+                }""");
+
+        assertEquals(formatted, """
+                {
+                    // request metadata
+                    "url": "https://example.com/api", // keep inline
+                    "nested": {
+                        "enabled": true // keep tail
+                    }
                 }""");
     }
 
-    @Test(description = "遗留入口仍按旧行为输出，语义移交展示工具")
-    public void deprecatedPrettyEntryShouldDelegateToDisplay() {
-        assertEquals(JsonUtil.toJsonPrettyStr("{\"a\":1}"), """
+    @Test(description = "URL 字符串里的双斜杠不应被误认为注释")
+    public void prettyPrintShouldNotTreatUrlStringAsComment() {
+        String formatted = JsonUtil.toJsonPrettyStr("""
+                {"url":"https://example.com/a//b"}""");
+
+        assertEquals(formatted, """
                 {
-                    "a": 1
+                    "url": "https://example.com/a//b"
                 }""");
-        assertEquals(JsonUtil.toPrettyJson(Map.of("a", 1)), JsonUtil.toJsonPrettyStr((Object) Map.of("a", 1)));
+    }
+
+    @Test
+    public void prettyPrintShouldPreserveOriginalNumberText() {
+        String formatted = JsonUtil.toJsonPrettyStr("""
+                {"amount":277669379.24,"small":0.0000001234,"scale":1.2300,"negativeZero":-0.00,"huge":1e10000}""");
+
+        assertEquals(formatted, """
+                {
+                    "amount": 277669379.24,
+                    "small": 0.0000001234,
+                    "scale": 1.2300,
+                    "negativeZero": -0.00,
+                    "huge": 1e10000
+                }""");
+        assertEquals(JsonUtil.toJsonPrettyStr("-0"), "-0");
+    }
+
+    @Test
+    public void sortedPrettyPrintShouldPreserveNumbersAndArrayOrder() {
+        String formatted = JsonUtil.toJsonPrettyStrWithSortedKeys("""
+                {"z":277669379.24,"a":[{"z":null,"n":-0.00,"a":0.0000001234},1.2300,1e10000]}""");
+
+        assertEquals(formatted, """
+                {
+                    "a": [
+                        {
+                            "a": 0.0000001234,
+                            "n": -0.00,
+                            "z": null
+                        },
+                        1.2300,
+                        1e10000
+                    ],
+                    "z": 277669379.24
+                }""");
+    }
+
+    @Test
+    public void prettyPrintersShouldRejectMalformedJsonAndTrailingValues() {
+        for (String invalid : new String[]{"{\"a\":[1,}", "{} []"}) {
+            assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStr(invalid));
+            assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStrWithSortedKeys(invalid));
+        }
+        assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStr("{\"a\":1 // comment\n} []"));
     }
 
     @Test(description = "JSON 结构比较应忽略对象字段顺序，但保留数组顺序")

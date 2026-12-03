@@ -317,57 +317,20 @@ public class JsonToolPanel extends JPanel {
         }
 
         try {
-            Object parsed = JSONUtil.parse(input);
-            // 使用有序的JSONObject来保持键的排序
-            if (parsed instanceof cn.hutool.json.JSONObject obj) {
-                String sorted = JsonUtil.toJsonPrettyStr(sortJsonObject(obj));
-                outputArea.setText(sorted);
-                updateStatus(I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_STATUS_SORTED), true);
-            } else {
+            if (input.startsWith("[")) {
+                Object parsed = JSONUtil.parse(input);
                 outputArea.setText(I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_STATUS_NOT_OBJECT) + "\n\n" +
                         I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_VALIDATION_TYPE) + ": " + parsed.getClass().getSimpleName());
                 updateStatus(I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_STATUS_NOT_OBJECT), false);
+                return;
             }
+            outputArea.setText(JsonUtil.toJsonPrettyStrWithSortedKeys(input));
+            updateStatus(I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_STATUS_SORTED), true);
         } catch (Exception ex) {
             log.error("Sort keys error", ex);
             outputArea.setText("❌ " + I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_ERROR) + ":\n\n" + ex.getMessage());
             updateStatus("❌ " + I18nUtil.getMessage(MessageKeys.TOOLBOX_JSON_ERROR) + ": " + ex.getMessage(), false);
         }
-    }
-
-    /**
-     * 递归排序JSON对象的键
-     */
-    private cn.hutool.json.JSONObject sortJsonObject(cn.hutool.json.JSONObject obj) {
-        cn.hutool.json.JSONObject sorted = new cn.hutool.json.JSONObject(true); // true表示使用LinkedHashMap保持顺序
-        obj.keySet().stream().sorted().forEach(key -> {
-            Object value = obj.get(key);
-            if (value instanceof cn.hutool.json.JSONObject) {
-                sorted.set(key, sortJsonObject((cn.hutool.json.JSONObject) value));
-            } else if (value instanceof cn.hutool.json.JSONArray) {
-                sorted.set(key, sortJsonArray((cn.hutool.json.JSONArray) value));
-            } else {
-                sorted.set(key, value);
-            }
-        });
-        return sorted;
-    }
-
-    /**
-     * 递归处理JSON数组中的对象
-     */
-    private cn.hutool.json.JSONArray sortJsonArray(cn.hutool.json.JSONArray arr) {
-        cn.hutool.json.JSONArray sorted = new cn.hutool.json.JSONArray();
-        for (Object item : arr) {
-            if (item instanceof cn.hutool.json.JSONObject) {
-                sorted.add(sortJsonObject((cn.hutool.json.JSONObject) item));
-            } else if (item instanceof cn.hutool.json.JSONArray) {
-                sorted.add(sortJsonArray((cn.hutool.json.JSONArray) item));
-            } else {
-                sorted.add(item);
-            }
-        }
-        return sorted;
     }
 
     /**

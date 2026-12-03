@@ -2,6 +2,7 @@ package com.laker.postman.panel.collections.editor.request.sub;
 
 import com.laker.postman.common.component.FallbackAwareRSyntaxTextArea;
 import com.laker.postman.common.component.button.DownloadButton;
+import com.laker.postman.common.component.button.FormatButton;
 import com.laker.postman.common.component.button.WrapToggleButton;
 import com.laker.postman.http.runtime.model.HttpResponse;
 import com.laker.postman.http.runtime.file.ResponseFileFixtures;
@@ -34,6 +35,37 @@ import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 public class ResponseBodyPanelTest extends AbstractSwingUiTest {
+
+    @Test
+    public void shouldPreserveResponseNumbersWhenFormattingAndSortingKeys() throws Exception {
+        ResponseBodyPanel panel = createPanelWithResponse(
+                responseWithBody("{\"small\":0.0000001234,\"amount\":277669379.24,\"zero\":-0.00,\"huge\":1e10000}"));
+        FormatButton formatButton = findComponent(panel, FormatButton.class);
+        AbstractButton sortButton = findToggleByTooltip(panel,
+                I18nUtil.getMessage(MessageKeys.RESPONSE_BODY_AUTO_SORT_JSON_KEYS_TOOLTIP));
+        assertNotNull(formatButton);
+        assertNotNull(sortButton);
+
+        SwingUtilities.invokeAndWait(formatButton::doClick);
+
+        assertEquals(panel.getResponseBodyPane().getText(), """
+                {
+                    "small": 0.0000001234,
+                    "amount": 277669379.24,
+                    "zero": -0.00,
+                    "huge": 1e10000
+                }""");
+
+        SwingUtilities.invokeAndWait(sortButton::doClick);
+
+        assertEquals(panel.getResponseBodyPane().getText(), """
+                {
+                    "amount": 277669379.24,
+                    "huge": 1e10000,
+                    "small": 0.0000001234,
+                    "zero": -0.00
+                }""");
+    }
 
     @Test
     public void shouldNotAutoEnableLineWrapForSmallJsonResponseWithVeryLongLine() throws Exception {
@@ -526,8 +558,11 @@ public class ResponseBodyPanelTest extends AbstractSwingUiTest {
     @Test
     public void jsonPathFilterShouldQueryRawBodyWithoutLosingPrecision() throws Exception {
         ResponseBodyPanel panel = createPanelWithResponse(
-                responseWithBody("{\"z\":1,\"price\":1.10,\"big\":0.1000000000000000055511151231257827}"));
+                responseWithBody("{\"amount\":277669379.24,\"price\":1.10,\"big\":0.1000000000000000055511151231257827}"));
         ResponseJsonPathFilterBar filterBar = openJsonPathFilter(panel);
+
+        applyAndAwait(panel, filterBar, "$.amount");
+        assertEquals(panel.getResponseBodyPane().getText(), "277669379.24");
 
         applyAndAwait(panel, filterBar, "$.price");
         assertEquals(panel.getResponseBodyPane().getText(), "1.1");
@@ -537,7 +572,7 @@ public class ResponseBodyPanelTest extends AbstractSwingUiTest {
 
         applyAndAwait(panel, filterBar, "$.*");
         assertEquals(panel.getResponseBodyPane().getText().replaceAll("\\s", ""),
-                "[1,1.1,0.1000000000000000055511151231257827]");
+                "[277669379.24,1.1,0.1000000000000000055511151231257827]");
     }
 
     @Test

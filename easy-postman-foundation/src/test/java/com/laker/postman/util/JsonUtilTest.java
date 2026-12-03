@@ -1,9 +1,11 @@
 package com.laker.postman.util;
 
 import org.testng.annotations.Test;
+import tools.jackson.core.JacksonException;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 public class JsonUtilTest {
@@ -40,17 +42,49 @@ public class JsonUtilTest {
                 }""");
     }
 
-    @Test(description = "JSON 格式化不应把普通十进制改写为科学计数法")
-    public void prettyPrintShouldKeepDecimalValuesInPlainNotation() {
+    @Test
+    public void prettyPrintShouldPreserveOriginalNumberText() {
         String formatted = JsonUtil.toJsonPrettyStr("""
-                {"amount":277669379.24,"small":0.0000001234,"scale":1.2300}""");
+                {"amount":277669379.24,"small":0.0000001234,"scale":1.2300,"negativeZero":-0.00,"huge":1e10000}""");
 
         assertEquals(formatted, """
                 {
                     "amount": 277669379.24,
                     "small": 0.0000001234,
-                    "scale": 1.2300
+                    "scale": 1.2300,
+                    "negativeZero": -0.00,
+                    "huge": 1e10000
                 }""");
+        assertEquals(JsonUtil.toJsonPrettyStr("-0"), "-0");
+    }
+
+    @Test
+    public void sortedPrettyPrintShouldPreserveNumbersAndArrayOrder() {
+        String formatted = JsonUtil.toJsonPrettyStrWithSortedKeys("""
+                {"z":277669379.24,"a":[{"z":null,"n":-0.00,"a":0.0000001234},1.2300,1e10000]}""");
+
+        assertEquals(formatted, """
+                {
+                    "a": [
+                        {
+                            "a": 0.0000001234,
+                            "n": -0.00,
+                            "z": null
+                        },
+                        1.2300,
+                        1e10000
+                    ],
+                    "z": 277669379.24
+                }""");
+    }
+
+    @Test
+    public void prettyPrintersShouldRejectMalformedJsonAndTrailingValues() {
+        for (String invalid : new String[]{"{\"a\":[1,}", "{} []"}) {
+            assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStr(invalid));
+            assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStrWithSortedKeys(invalid));
+        }
+        assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStr("{\"a\":1 // comment\n} []"));
     }
 
     @Test(description = "JSON 结构比较应忽略对象字段顺序，但保留数组顺序")

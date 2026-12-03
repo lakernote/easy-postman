@@ -3,19 +3,26 @@ package com.laker.postman.util;
 import cn.hutool.core.text.CharSequenceUtil;
 import lombok.experimental.UtilityClass;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonReadFeature;
-import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.core.util.Separators;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.cfg.JsonNodeFeature;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.util.RawValue;
 
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Json 工具类
@@ -35,14 +42,7 @@ public class JsonUtil {
             .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, true)
             .defaultPrettyPrinter(DEFAULT_PRETTY_PRINTER)
             .build();
-    /**
-     * 仅用于将外部 JSON 文本展示为可读格式；不能让此显示策略影响 JSONPath 和常规对象序列化。
-     */
-    private static final JsonMapper prettyMapper = mapper.rebuild()
-            // 响应 JSON 美化必须保留十进制精度和常规显示，不能先降级为 double 再输出科学计数法。
-            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
-            .build();
+    private static final ObjectReader sortableJsonReader = mapper.reader().without(JsonReadFeature.ALLOW_JAVA_COMMENTS);
 
     /** 供同包工具基于统一配置（注释支持、美化格式）派生专用 mapper。 */
     static JsonMapper sharedMapper() {
@@ -164,11 +164,84 @@ public class JsonUtil {
      * @return json
      */
     public static String toJsonPrettyStr(String json) {
-        JsonNode rootNode = prettyMapper.readTree(json);
-        if (containsJsonComment(json)) {
-            return formatJsonWithComments(json);
+        try (JsonParser parser = mapper.createParser(json)) {
+            JsonToken token = parser.nextToken();
+            if (containsJsonComment(json)) {
+                parser.skipChildren();
+                requireEndOfJson(parser);
+                return formatJsonWithComments(json);
+            }
+            if (token == null) {
+                return "null";
+            }
+
+            StringWriter formatted = new StringWriter();
+            try (JsonGenerator generator = mapper.writerWithDefaultPrettyPrinter().createGenerator(formatted)) {
+                do {
+                    if (token.isNumeric()) {
+                        // 保留原始数字文本，包括负零、小数尾零和指数。
+                        generator.writeNumber(parser.getString());
+                    } else {
+                        generator.copyCurrentEvent(parser);
+                    }
+                    if (parser.streamReadContext().inRoot()) {
+                        break;
+                    }
+                    token = parser.nextToken();
+                } while (token != null);
+                requireEndOfJson(parser);
+            }
+            return formatted.toString();
         }
-        return prettyMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+    }
+
+    /**
+     * 递归排序 JSON 对象的键，保留数组顺序和数字原文。输入须为无注释的 JSON 对象或数组。
+     */
+    public static String toJsonPrettyStrWithSortedKeys(String json) {
+        try (JsonParser parser = sortableJsonReader.createParser(json)) {
+            JsonToken root = parser.nextToken();
+            if (root != JsonToken.START_OBJECT && root != JsonToken.START_ARRAY) {
+                throw new StreamReadException(parser, "Expected a JSON object or array");
+            }
+            Object sorted = readSortedJsonValue(parser);
+            requireEndOfJson(parser);
+            return toJsonPrettyStr(sorted);
+        }
+    }
+
+    private static Object readSortedJsonValue(JsonParser parser) {
+        return switch (parser.currentToken()) {
+            case START_OBJECT -> {
+                Map<String, Object> fields = new TreeMap<>();
+                while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                    String name = parser.currentName();
+                    parser.nextToken();
+                    fields.put(name, readSortedJsonValue(parser));
+                }
+                yield fields;
+            }
+            case START_ARRAY -> {
+                List<Object> values = new ArrayList<>();
+                while (parser.nextToken() != JsonToken.END_ARRAY) {
+                    values.add(readSortedJsonValue(parser));
+                }
+                yield values;
+            }
+            // 只写回已由 Jackson 校验的数字 token。
+            case VALUE_NUMBER_INT, VALUE_NUMBER_FLOAT -> new RawValue(parser.getString());
+            case VALUE_STRING -> parser.getString();
+            case VALUE_TRUE -> true;
+            case VALUE_FALSE -> false;
+            case VALUE_NULL -> null;
+            default -> throw new StreamReadException(parser, "Expected a JSON value");
+        };
+    }
+
+    private static void requireEndOfJson(JsonParser parser) {
+        if (parser.nextToken() != null) {
+            throw new StreamReadException(parser, "Expected a single JSON value");
+        }
     }
 
     /**

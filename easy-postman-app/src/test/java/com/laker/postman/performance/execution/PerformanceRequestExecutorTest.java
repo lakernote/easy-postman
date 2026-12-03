@@ -559,12 +559,7 @@ public class PerformanceRequestExecutorTest {
     @Test
     public void shouldExposeWebSocketBodySizeToPostScriptWithoutRetainingBodyText() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
-            server.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
-                @Override
-                public void onOpen(WebSocket webSocket, okhttp3.Response response) {
-                    webSocket.send("hello");
-                }
-            }));
+            server.enqueue(webSocketMessage("hello"));
             server.start();
 
             HttpRequestItem item = new HttpRequestItem();
@@ -652,12 +647,7 @@ public class PerformanceRequestExecutorTest {
     public void webSocketPostScriptShouldSeeMessageBeyondPreviewLimitAndResultShouldBeTrimmed() throws Exception {
         String message = "x".repeat(100 * 1024);
         try (MockWebServer server = new MockWebServer()) {
-            server.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
-                @Override
-                public void onOpen(WebSocket webSocket, okhttp3.Response response) {
-                    webSocket.send(message);
-                }
-            }));
+            server.enqueue(webSocketMessage(message));
             server.start();
 
             HttpRequestItem item = new HttpRequestItem();
@@ -782,6 +772,21 @@ public class PerformanceRequestExecutorTest {
         assertEquals(PerformanceRequestExecutor.resolveResponseBodyReadLimitBytes(evaluated, 1024),
                 PerformanceRequestExecutor.MAX_EVALUATED_RESPONSE_BODY_BYTES);
         assertEquals(PerformanceRequestExecutor.resolveResponseBodyReadLimitBytes(displayOnly, 1024), 1024);
+    }
+
+    private static MockResponse webSocketMessage(String message) {
+        return new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+            @Override
+            public void onOpen(WebSocket webSocket, okhttp3.Response response) {
+                webSocket.send(message);
+            }
+
+            @Override
+            public void onClosing(WebSocket webSocket, int code, String reason) {
+                // Complete the close handshake so MockWebServer can shut down.
+                webSocket.close(code, reason);
+            }
+        });
     }
 
     private static PerformanceAssertionElement assertionElement(String type) {

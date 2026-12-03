@@ -107,6 +107,32 @@ public class JsonPathUtilTest {
     }
 
     @Test
+    public void queryShouldDisplayDecimalsInScalarAndArrayResults() {
+        String json = "{\"values\":[277669379.24,0.0000001234,0.0000001234567890123456789]}";
+
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[0]"), "277669379.24");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[1]"), "0.0000001234");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(json, "$.values[*]"), """
+                [
+                    277669379.24,
+                    0.0000001234,
+                    0.0000001234567890123456789
+                ]""");
+    }
+
+    @Test
+    public void queryShouldCapDecimalExpansionAndEnforceResultLimit() {
+        JsonPathUtil.JsonPathDocument document = JsonPathUtil.parseDocument(
+                "{\"atLimit\":1e-62,\"overLimit\":-1e-62,\"huge\":1e10000}");
+
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.atLimit"), "0." + "0".repeat(61) + "1");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.overLimit"), "-1E-62");
+        assertEquals(JsonPathUtil.queryAsPrettyJson(document, "$.huge"), "1E+10000");
+        assertThrows(JsonPathUtil.ResultTooLargeException.class,
+                () -> JsonPathUtil.queryAsPrettyJson(document, "$.atLimit", 63));
+    }
+
+    @Test
     public void queryShouldMatchDecimalArrayAndObjectLiterals() {
         String json = "{\"items\":[{\"id\":1,\"v\":[1.1,2],\"o\":{\"x\":1.5}},{\"id\":2,\"v\":[3],\"o\":{}}]}";
 

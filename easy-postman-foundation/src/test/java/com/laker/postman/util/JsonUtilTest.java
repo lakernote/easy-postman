@@ -87,6 +87,30 @@ public class JsonUtilTest {
         assertThrows(JacksonException.class, () -> JsonUtil.toJsonPrettyStr("{\"a\":1 // comment\n} []"));
     }
 
+    @Test
+    public void cleanJsonCommentsShouldPreserveNumbersAndDuplicateFields() {
+        assertEquals(JsonUtil.cleanJsonComments(
+                        "{ // c\n \"n\": 0.10000000000000000001, \"e\": 1.50E+3, \"i\": -0,\n \"d\": 1, /* c */ \"d\": 2}"),
+                "{\"n\":0.10000000000000000001,\"e\":1.50E+3,\"i\":-0,\"d\":1,\"d\":2}");
+        assertEquals(JsonUtil.cleanJsonComments("/* c */ 1"), "1");
+        assertEquals(JsonUtil.cleanJsonComments("// comment only"), "");
+        assertEquals(JsonUtil.cleanJsonComments(""), "");
+        assertThrows(JacksonException.class, () -> JsonUtil.cleanJsonComments("{} []"));
+        assertThrows(JacksonException.class, () -> JsonUtil.cleanJsonComments("{\"a\": // c\n"));
+    }
+
+    @Test
+    public void jsonValidationShouldAcceptCommentsAndRejectMalformedValues() {
+        JsonUtil.validateJson("");
+        JsonUtil.validateJson("// comment only");
+        JsonUtil.validateJson("/* comment */ false");
+        JsonUtil.validateJson("{\"a\": [1, /* comment */ 2]}");
+
+        for (String invalid : new String[]{"{\"a\":1 \"b\":2}", "[1 2]", "{\"a\":", "\"\\q\"", "{} []"}) {
+            assertThrows(JacksonException.class, () -> JsonUtil.validateJson(invalid));
+        }
+    }
+
     @Test(description = "JSON 结构比较应忽略对象字段顺序，但保留数组顺序")
     public void structurallyEqualShouldCompareParsedJson() {
         assertTrue(JsonUtil.isStructurallyEqual("{\"a\":1,\"b\":[2,3]}", "{\"b\":[2,3],\"a\":1}"));

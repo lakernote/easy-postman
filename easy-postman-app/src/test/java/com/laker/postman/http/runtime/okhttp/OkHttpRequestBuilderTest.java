@@ -174,6 +174,16 @@ public class OkHttpRequestBuilderTest {
         assertTrue(bodyContent.contains("settings"), "字段应该保留");
     }
 
+    @Test
+    public void structuredJsonContentTypeShouldStripCommentsBeforeSending() throws IOException {
+        request.headersList.add(new HttpHeader(true, "Content-Type", "Application/Problem+JSON; charset=utf-8"));
+        request.body = "{\"status\":400 /* comment */}";
+
+        Request okRequest = OkHttpRequestBuilder.buildRequest(request);
+
+        assertEquals(readRequestBody(okRequest.body()), "{\"status\":400}");
+    }
+
     @Test(description = "测试无 Content-Type 时默认按 JSON 处理并去除注释")
     public void testDefaultJsonWithComments() throws IOException {
         // 不设置 Content-Type，应该默认为 JSON

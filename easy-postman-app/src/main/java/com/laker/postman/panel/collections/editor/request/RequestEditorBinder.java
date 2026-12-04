@@ -1,7 +1,6 @@
 package com.laker.postman.panel.collections.editor.request;
 
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.hutool.json.JSONUtil;
 import com.laker.postman.common.component.table.FormDataTablePanel;
 import com.laker.postman.common.component.table.FormUrlencodedTablePanel;
 import com.laker.postman.panel.collections.editor.request.sub.RequestBodyPanel;
@@ -10,30 +9,41 @@ import com.laker.postman.request.edit.HttpRequestEditorDraftMapper;
 import com.laker.postman.request.edit.HttpRequestSettingsDraft;
 import com.laker.postman.request.model.HttpFormData;
 import com.laker.postman.request.model.HttpFormUrlencoded;
+import com.laker.postman.request.model.HttpHeader;
 import com.laker.postman.request.model.HttpParam;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.RequestItemProtocolEnum;
 import com.laker.postman.request.model.SavedResponse;
-import com.laker.postman.util.XmlUtil;
+import com.laker.postman.util.HttpHeaderConstants;
 import lombok.RequiredArgsConstructor;
 
 import javax.swing.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
+
+import static com.laker.postman.request.defaults.HttpRequestDefaults.APPLICATION_JSON;
+import static com.laker.postman.request.defaults.HttpRequestDefaults.CONTENT_TYPE;
 
 @RequiredArgsConstructor
 final class RequestEditorBinder {
+    private static final Pattern JSON_CONTAINER_PREFIX = Pattern.compile(
+            "\\{\\s*+(?:[\"{}/]|$)|\\[\\s*+(?:[\"{\\[\\]/0-9-]|true\\b|false\\b|null\\b|$)");
+    private static final Pattern JSON_NUMBER = Pattern.compile(
+            "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+    private static final Pattern XML_PREFIX = Pattern.compile(
+            "<(?:!--|!DOCTYPE\\s|\\??[\\p{L}_:][\\p{L}\\p{N}_.:-]*+[\\s/>?])");
     private final RequestViewComponents view;
 
     void populate(HttpRequestItem item) {
         if (item == null) {
             return;
         }
-        populate(HttpRequestEditorDraftMapper.fromRequestItem(item));
+        populate(HttpRequestEditorDraftMapper.fromRequestItem(item), false);
     }
 
-    private void populate(HttpRequestEditorDraft draft) {
+    private void populate(HttpRequestEditorDraft draft, boolean truncatedBodyPreview) {
         String url = draft.getUrl();
         view.urlField.setText(url);
         view.urlField.setCaretPosition(0);
@@ -54,9 +64,11 @@ final class RequestEditorBinder {
 
         String body = draft.getBody();
         String bodyType = normalizeBodyType(draft.getBodyType(), body);
-        applyBodyContent(bodyType, body);
-        view.requestBodyPanel.getBodyTypeComboBox().setSelectedItem(bodyType);
-        applyRawType(RequestBodyPanel.BODY_TYPE_BINARY.equals(bodyType) ? "" : body);
+        view.requestBodyPanel.runWithDeferredJsonValidation(() -> {
+            applyBodyContent(bodyType, body, truncatedBodyPreview);
+            applyRawType(bodyType, RequestBodyPanel.BODY_TYPE_BINARY.equals(bodyType) ? "" : body, draft.getHeaders());
+            view.requestBodyPanel.getBodyTypeComboBox().setSelectedItem(bodyType);
+        });
         applyFormData(draft.getFormData());
         applyUrlencoded(draft.getUrlencoded());
 
@@ -78,7 +90,8 @@ final class RequestEditorBinder {
         if (originalRequest == null) {
             return;
         }
-        populate(HttpRequestEditorDraftMapper.fromSavedResponseOriginalRequest(originalRequest));
+        populate(HttpRequestEditorDraftMapper.fromSavedResponseOriginalRequest(originalRequest),
+                originalRequest.isBodyTruncated());
     }
 
     HttpRequestEditorDraft collectCurrentDraft(String id,
@@ -146,13 +159,13 @@ final class RequestEditorBinder {
         return view.requestBodyPanel.getBodyContent(bodyType);
     }
 
-    private void applyBodyContent(String bodyType, String body) {
+    private void applyBodyContent(String bodyType, String body, boolean truncatedBodyPreview) {
         if (RequestBodyPanel.BODY_TYPE_BINARY.equals(bodyType)) {
             view.requestBodyPanel.setRawBodyText("");
             view.requestBodyPanel.setBinaryFilePath(body);
             return;
         }
-        view.requestBodyPanel.setRawBodyText(body);
+        view.requestBodyPanel.setRawBodyText(body, truncatedBodyPreview);
         view.requestBodyPanel.setBinaryFilePath("");
     }
 
@@ -172,22 +185,55 @@ final class RequestEditorBinder {
         return fromModel ? urlencodedTablePanel.getFormDataListFromModel() : urlencodedTablePanel.getFormDataList();
     }
 
-    private void applyRawType(String body) {
+    private void applyRawType(String bodyType, String body, List<HttpHeader> headers) {
         JComboBox<String> rawTypeComboBox = view.requestBodyPanel.getRawTypeComboBox();
         if (rawTypeComboBox == null) {
             return;
         }
-        if (CharSequenceUtil.isBlank(body)) {
-            rawTypeComboBox.setSelectedItem(RequestBodyPanel.RAW_TYPE_TEXT);
-            return;
+        String content = body == null ? "" : body.stripLeading();
+        String mediaType = RequestBodyPanel.BODY_TYPE_RAW.equals(bodyType)
+                ? findMediaType(headers)
+                : "";
+        switch (mediaType) {
+            case "text/plain", "application/x-ndjson", "application/ndjson", "application/json-seq" -> {
+                rawTypeComboBox.setSelectedItem(RequestBodyPanel.RAW_TYPE_TEXT);
+                return;
+            }
         }
-        if (JSONUtil.isTypeJSON(body)) {
+        boolean jsonMediaType = HttpHeaderConstants.isJsonContentType(mediaType);
+        if ((jsonMediaType && !APPLICATION_JSON.equals(mediaType))
+                || (mediaType.isEmpty() && content.isEmpty())
+                || JSON_CONTAINER_PREFIX.matcher(content).lookingAt()
+                || (jsonMediaType && looksLikeJsonBody(content))) {
             rawTypeComboBox.setSelectedItem(RequestBodyPanel.RAW_TYPE_JSON);
-        } else if (XmlUtil.isXml(body)) {
+        } else if (mediaType.endsWith("/xml") || mediaType.endsWith("+xml") || XML_PREFIX.matcher(content).lookingAt()) {
             rawTypeComboBox.setSelectedItem(RequestBodyPanel.RAW_TYPE_XML);
         } else {
             rawTypeComboBox.setSelectedItem(RequestBodyPanel.RAW_TYPE_TEXT);
         }
+    }
+
+    private static String findMediaType(List<HttpHeader> headers) {
+        if (headers == null) {
+            return "";
+        }
+        return headers.stream()
+                .filter(header -> header.isEnabled() && header.getKey() != null
+                        && CONTENT_TYPE.equalsIgnoreCase(header.getKey().trim()))
+                .findFirst()
+                .map(HttpHeader::getValue)
+                .map(HttpHeaderConstants::mediaType)
+                .orElse("");
+    }
+
+    private static boolean looksLikeJsonBody(String content) {
+        // Older raw requests may have the automatic JSON header even when their body is plain text.
+        if (content.startsWith("{") || content.startsWith("\"") || content.startsWith("//") || content.startsWith("/*")) {
+            return true;
+        }
+        String value = content.stripTrailing();
+        return "true".startsWith(value) || "false".startsWith(value) || "null".startsWith(value)
+                || JSON_NUMBER.matcher(value).matches();
     }
 
     private void applyFormData(List<HttpFormData> formDataList) {

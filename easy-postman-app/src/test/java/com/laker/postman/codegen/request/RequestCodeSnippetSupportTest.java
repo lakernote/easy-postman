@@ -76,7 +76,9 @@ public class RequestCodeSnippetSupportTest {
                 {"application/json", untouchedJson, untouchedJson},
                 {"application/json", invalidJson, invalidJson},
                 {"text/plain", plainText, plainText},
-                {"application/problem+json", "{/* unchanged */\"x\":1}", "{/* unchanged */\"x\":1}"}
+                {"application/problem+json", "{/* removed */\"x\":1}", "{\"x\":1}"},
+                {"application/json", "{/* keep precision */\"n\":0.10000000000000000001,\"big\":12345678901234567890123,\"d\":1,\"d\":2}",
+                        "{\"n\":0.10000000000000000001,\"big\":12345678901234567890123,\"d\":1,\"d\":2}"}
         };
     }
 

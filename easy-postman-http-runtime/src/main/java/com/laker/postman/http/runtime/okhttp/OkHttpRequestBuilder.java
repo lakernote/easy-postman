@@ -7,6 +7,7 @@ import com.laker.postman.request.model.HttpFormUrlencoded;
 import com.laker.postman.request.util.HttpUrlUtil;
 
 import com.laker.postman.util.FileMimeTypeUtil;
+import com.laker.postman.util.HttpHeaderConstants;
 import com.laker.postman.util.JsonUtil;
 import lombok.experimental.UtilityClass;
 import okhttp3.*;
@@ -26,7 +27,6 @@ public class OkHttpRequestBuilder {
     private static final String DEFAULT_JSON_CONTENT_TYPE = "application/json; charset=utf-8";
     private static final String DEFAULT_FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8";
     private static final String DEFAULT_MIME_TYPE = FileMimeTypeUtil.DEFAULT_MIME_TYPE;
-    private static final String APPLICATION_JSON = "application/json";
     private static final String METHOD_GET = "GET";
     private static final String METHOD_HEAD = "HEAD";
     private static final byte[] EMPTY_BODY = new byte[0];
@@ -172,7 +172,7 @@ public class OkHttpRequestBuilder {
      * JSON comments are removed only when parsing succeeds; other content is preserved.
      */
     public static String processBodyContent(String body, String contentType) {
-        if (isJsonContentType(contentType) && containsJsonComment(body)) {
+        if (HttpHeaderConstants.isJsonContentType(contentType) && containsJsonComment(body)) {
             return cleanJsonComments(body);
         }
         return body;
@@ -208,13 +208,6 @@ public class OkHttpRequestBuilder {
             }
         }
         return false;
-    }
-
-    /**
-     * 判断是否为 JSON Content-Type
-     */
-    private static boolean isJsonContentType(String contentType) {
-        return contentType != null && contentType.toLowerCase().contains(APPLICATION_JSON);
     }
 
     /**

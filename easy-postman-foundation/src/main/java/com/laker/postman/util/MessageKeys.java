@@ -1780,6 +1780,10 @@ public final class MessageKeys {
 
     // ============ 请求Body相关 ============
     public static final String REQUEST_BODY_NONE = "request.body.none";
+    public static final String REQUEST_BODY_JSON_INVALID = "request.body.json.invalid";
+    public static final String REQUEST_BODY_JSON_INVALID_NUMBER = "request.body.json.invalid_number";
+    public static final String REQUEST_BODY_JSON_VALIDATION_LIMIT = "request.body.json.validation_limit";
+    public static final String REQUEST_BODY_JSON_MISSING_COMMA = "request.body.json.missing_comma";
     public static final String REQUEST_BODY_BINARY_FILE = "request.body.binary.file";
     public static final String REQUEST_BODY_BINARY_BROWSE = "request.body.binary.browse";
     public static final String REQUEST_BODY_BINARY_SELECT_FILE = "request.body.binary.select_file";

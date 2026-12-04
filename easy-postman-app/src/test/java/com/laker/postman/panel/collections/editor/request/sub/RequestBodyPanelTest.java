@@ -1,6 +1,7 @@
 package com.laker.postman.panel.collections.editor.request.sub;
 
 import com.laker.postman.common.component.FallbackAwareRSyntaxTextArea;
+import com.laker.postman.common.component.SearchableTextArea;
 import com.laker.postman.common.component.ViewportClippedTokenPainter;
 import com.laker.postman.request.model.RequestItemProtocolEnum;
 import com.laker.postman.service.setting.ShortcutManager;
@@ -9,6 +10,7 @@ import com.laker.postman.util.I18nUtil;
 import com.laker.postman.util.MessageKeys;
 
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rsyntaxtextarea.parser.ParserNotice;
 import org.testng.annotations.Test;
 
 import javax.swing.*;
@@ -17,9 +19,14 @@ import java.awt.event.ActionEvent;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
 public class RequestBodyPanelTest extends AbstractSwingUiTest {
@@ -55,6 +62,107 @@ public class RequestBodyPanelTest extends AbstractSwingUiTest {
         });
 
         assertEquals(holder[0].getRawBody(), "  {\"a\":1}\n");
+    }
+
+    @Test
+    public void rawJsonShouldClearImmediatelyAndRevalidateAfterRapidEdits() throws Exception {
+        JFrame[] frame = new JFrame[1];
+        RequestBodyPanel[] holder = new RequestBodyPanel[1];
+        CountDownLatch initialValidation = new CountDownLatch(1);
+        CountDownLatch validationAfterEdits = new CountDownLatch(1);
+        String invalidBody = """
+                {
+                  // keep comments alongside templates
+                  "payload": {{payload}}
+                  "url": "{{baseUrl}}"
+                }""";
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                RequestBodyPanel panel = new RequestBodyPanel(RequestItemProtocolEnum.HTTP);
+                holder[0] = panel;
+                frame[0] = new JFrame();
+                frame[0].setContentPane(panel);
+                frame[0].pack();
+                RSyntaxTextArea editor = panel.getBodyArea();
+                editor.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, event -> {
+                    if (!editor.getParserNotices().isEmpty()) {
+                        initialValidation.countDown();
+                    }
+                });
+                panel.setRawBodyText(invalidBody);
+                panel.getBodyTypeComboBox().setSelectedItem(RequestBodyPanel.BODY_TYPE_RAW);
+            });
+            assertTrue(initialValidation.await(5, TimeUnit.SECONDS), "Missing comma should be reported");
+
+            SwingUtilities.invokeAndWait(() -> {
+                RequestBodyPanel panel = holder[0];
+                RSyntaxTextArea editor = panel.getBodyArea();
+                Container rawPanel = SwingUtilities.getAncestorOfClass(SearchableTextArea.class, editor).getParent();
+                JLabel status = (JLabel) ((BorderLayout) rawPanel.getLayout()).getLayoutComponent(BorderLayout.SOUTH);
+                ParserNotice notice = editor.getParserNotices().get(0);
+                assertEquals(notice.getOffset(), invalidBody.indexOf("\"url\""));
+                assertEquals(status.getText(), I18nUtil.getMessage(MessageKeys.REQUEST_BODY_JSON_MISSING_COMMA,
+                        "4", "3"));
+                assertEquals(status.getToolTipText(), status.getText());
+                assertTrue(status.isVisible());
+                assertEquals(panel.getRawBody(), invalidBody);
+
+                editor.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, event -> {
+                    if (!editor.getParserNotices().isEmpty()) {
+                        validationAfterEdits.countDown();
+                    }
+                });
+                int commaPosition = invalidBody.indexOf('\n', invalidBody.indexOf("{{payload}}"));
+                editor.insert(",", commaPosition);
+                assertTrue(editor.getParserNotices().isEmpty());
+                assertTrue(status.isVisible(), "The status line keeps its space while JSON validation is active");
+                assertTrue(status.getText() == null || status.getText().isEmpty());
+
+                for (int index = 0; index < 3; index++) {
+                    editor.append(" ");
+                    assertTrue(editor.getParserNotices().isEmpty());
+                }
+                editor.replaceRange("", commaPosition, commaPosition + 1);
+                assertTrue(editor.getParserNotices().isEmpty());
+            });
+            assertTrue(validationAfterEdits.await(5, TimeUnit.SECONDS), "The last edit should be validated");
+            SwingUtilities.invokeAndWait(() -> {
+                RequestBodyPanel panel = holder[0];
+                assertFalse(panel.getBodyArea().getParserNotices().isEmpty());
+                panel.getRawTypeComboBox().setSelectedItem(RequestBodyPanel.RAW_TYPE_TEXT);
+                assertTrue(panel.getBodyArea().getParserNotices().isEmpty());
+                Container rawPanel = SwingUtilities.getAncestorOfClass(SearchableTextArea.class, panel.getBodyArea()).getParent();
+                assertFalse(((BorderLayout) rawPanel.getLayout()).getLayoutComponent(BorderLayout.SOUTH).isVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (frame[0] != null) {
+                    frame[0].dispose();
+                }
+            });
+        }
+    }
+
+    @Test
+    public void jsonValidationShouldDiscardResultsAfterRapidFormatSwitch() throws Exception {
+        BlockingQueue<ParserNotice> reported = new LinkedBlockingQueue<>();
+        String latestBody = "{\n \"first\": 1 \"second\": 2\n}";
+        SwingUtilities.invokeAndWait(() -> {
+            RequestBodyPanel panel = new RequestBodyPanel(RequestItemProtocolEnum.HTTP);
+            RSyntaxTextArea editor = panel.getBodyArea();
+            editor.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, event ->
+                    reported.addAll(editor.getParserNotices()));
+            panel.setRawBodyText("{]");
+            panel.getBodyTypeComboBox().setSelectedItem(RequestBodyPanel.BODY_TYPE_RAW);
+
+            // The first result can't be delivered before this EDT event finishes.
+            panel.getRawTypeComboBox().setSelectedItem(RequestBodyPanel.RAW_TYPE_TEXT);
+            panel.setRawBodyText(latestBody);
+            panel.getRawTypeComboBox().setSelectedItem(RequestBodyPanel.RAW_TYPE_JSON);
+        });
+        ParserNotice notice = reported.poll(5, TimeUnit.SECONDS);
+        assertNotNull(notice);
+        assertEquals(notice.getOffset(), latestBody.indexOf("\"second\""));
     }
 
     @Test

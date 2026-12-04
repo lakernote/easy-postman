@@ -24,6 +24,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
+import org.fife.ui.rsyntaxtextarea.parser.ParserNotice;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -37,7 +38,9 @@ import javax.swing.undo.CompoundEdit;
 import javax.swing.undo.UndoManager;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.font.TextAttribute;
 import java.io.File;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -102,6 +105,10 @@ public class RequestBodyPanel extends JPanel {
     private final UndoManager bodyUndoManager = new UndoManager();
 
     private RequestBodyVariableAutocompleteController autocompleteController;
+    private RequestBodyJsonParser jsonParser;
+    private JLabel jsonStatusLabel;
+    private boolean truncatedBodyPreview;
+    private boolean jsonValidationUpdateDeferred;
 
     @Setter
     private transient ActionListener wsSendActionListener; // 外部注入的发送回调
@@ -348,6 +355,7 @@ public class RequestBodyPanel extends JPanel {
         VariableHoverPopup.install(bodyArea);
         // 监听 rawTypeComboBox 选项变化，切换高亮风格
         if (rawTypeComboBox != null) {
+            installJsonValidation(panel);
             rawTypeComboBox.addItemListener(e -> {
                 if (e.getStateChange() == ItemEvent.SELECTED) {
                     String selected = (String) e.getItem();
@@ -364,16 +372,78 @@ public class RequestBodyPanel extends JPanel {
                         default:
                             bodyArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
                     }
+                    updateJsonValidation();
                     updateGenerateModelButtonState();
                 }
             });
         }
-        bodyArea.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent event) { updateGenerateModelButtonState(); }
-            @Override public void removeUpdate(DocumentEvent event) { updateGenerateModelButtonState(); }
-            @Override public void changedUpdate(DocumentEvent event) { updateGenerateModelButtonState(); }
-        });
         return panel;
+    }
+
+    private void installJsonValidation(JPanel panel) {
+        JLabel statusLabel = new JLabel() {
+            @Override
+            public void updateUI() {
+                super.updateUI();
+                // Text layout keeps mixed Chinese and ASCII digits visible on macOS.
+                setFont(FontsUtil.getDefaultFontWithOffset(Font.PLAIN, 0)
+                        .deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON)));
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                // Reserve one text line so clearing the message while typing does not resize the editor.
+                Dimension size = super.getPreferredSize();
+                Insets insets = getInsets();
+                size.height = Math.max(size.height,
+                        getFontMetrics(getFont()).getHeight() + insets.top + insets.bottom);
+                return size;
+            }
+        };
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(3, 4, 2, 4));
+        statusLabel.setVisible(false);
+        jsonStatusLabel = statusLabel;
+        panel.add(statusLabel, BorderLayout.SOUTH);
+
+        jsonParser = new RequestBodyJsonParser(bodyArea);
+        bodyArea.addParser(jsonParser);
+        bodyArea.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, event -> {
+            ParserNotice notice = bodyArea.getParserNotices().stream()
+                    .filter(candidate -> candidate.getParser() == jsonParser)
+                    .findFirst()
+                    .orElse(null);
+            String message = notice == null ? null : notice.getMessage();
+            statusLabel.setForeground(notice == null ? ModernColors.getError() : notice.getColor());
+            statusLabel.setText(message);
+            statusLabel.setToolTipText(message);
+        });
+    }
+
+    /**
+     * Applies several body/raw-type changes and re-evaluates JSON validation once,
+     * so intermediate states do not trigger redundant full-document parses.
+     */
+    public void runWithDeferredJsonValidation(Runnable updates) {
+        boolean outermost = !jsonValidationUpdateDeferred;
+        jsonValidationUpdateDeferred = true;
+        try {
+            updates.run();
+        } finally {
+            if (outermost) {
+                jsonValidationUpdateDeferred = false;
+                updateJsonValidation();
+            }
+        }
+    }
+
+    private void updateJsonValidation() {
+        if (jsonParser == null || jsonValidationUpdateDeferred) {
+            return;
+        }
+        boolean active = !truncatedBodyPreview && isBodyTypeRAW()
+                && RAW_TYPE_JSON.equals(rawTypeComboBox.getSelectedItem());
+        jsonParser.setActive(active);
+        jsonStatusLabel.setVisible(active);
     }
 
     private void installToggleCommentShortcut() {
@@ -636,6 +706,7 @@ public class RequestBodyPanel extends JPanel {
     private void switchBodyType(String bodyType) {
         currentBodyType = bodyType;
         bodyCardLayout.show(bodyCardPanel, bodyType);
+        updateJsonValidation();
         updateBodyActionVisibility(bodyType);
     }
 
@@ -673,7 +744,7 @@ public class RequestBodyPanel extends JPanel {
         boolean jsonRawBody = editable && isBodyTypeRAW() && rawTypeComboBox != null
                 && RAW_TYPE_JSON.equals(rawTypeComboBox.getSelectedItem());
         generateModelButton.setVisible(jsonRawBody);
-        generateModelButton.setEnabled(jsonRawBody && JsonUtil.isTypeJSON(getRawBody()));
+        generateModelButton.setEnabled(jsonRawBody);
     }
 
     private void showBulkEditDialog() {
@@ -860,13 +931,19 @@ public class RequestBodyPanel extends JPanel {
      * 两个撤销栈，第一次 Ctrl+Z 会撤销“加载动作”，表现为编辑器内容被清空或回到上一个请求。
      */
     public void setRawBodyText(String text) {
+        setRawBodyText(text, false);
+    }
+
+    public void setRawBodyText(String text, boolean truncatedPreview) {
         if (bodyArea == null) {
             return;
         }
+        truncatedBodyPreview = truncatedPreview;
         bodyArea.setText(text == null ? "" : text);
         bodyArea.setCaretPosition(0);
         bodyArea.discardAllEdits();
         bodyUndoManager.discardAllEdits();
+        updateJsonValidation();
     }
 
     public void setEditable(boolean editable) {

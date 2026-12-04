@@ -240,7 +240,23 @@ public class JsonUtil {
 
     private static void requireEndOfJson(JsonParser parser) {
         if (parser.nextToken() != null) {
-            throw new StreamReadException(parser, "Expected a single JSON value");
+            throw new StreamReadException(parser, "Expected a single JSON value", parser.currentTokenLocation());
+        }
+    }
+
+    /**
+     * Validates a JSON body using the shared comment support. Empty and comment-only bodies are allowed.
+     *
+     * @throws JacksonException if the body contains a syntax error or more than one root value
+     */
+    public static void validateJson(String json) {
+        try (JsonParser parser = mapper.createParser(json)) {
+            JsonToken token = parser.nextToken();
+            if (token == null) {
+                return;
+            }
+            parser.skipChildren();
+            requireEndOfJson(parser);
         }
     }
 
@@ -255,13 +271,37 @@ public class JsonUtil {
     }
 
     /**
-     * 清理 json 注释（去除注释后返回纯 JSON）
+     * 清理 json 注释（去除注释后返回紧凑的纯 JSON）。
+     * 按 token 流式复制：数字保留原始文本（不丢精度），重复字段和字段顺序原样保留。
      *
      * @param json 待清理的 json
-     * @return 清理后的 json
+     * @return 清理后的 json；空内容或仅含注释时返回空字符串
+     * @throws JacksonException JSON 语法错误或包含多个根值时
      */
     public static String cleanJsonComments(String json) {
-        return mapper.readTree(json).toString();
+        StringWriter out = new StringWriter(json.length());
+        try (JsonParser parser = mapper.createParser(json);
+             JsonGenerator generator = mapper.createGenerator(out)) {
+            JsonToken token = parser.nextToken();
+            if (token == null) {
+                return "";
+            }
+            int depth = 0;
+            do {
+                if (token == JsonToken.VALUE_NUMBER_INT || token == JsonToken.VALUE_NUMBER_FLOAT) {
+                    generator.writeNumber(parser.getString());
+                } else {
+                    generator.copyCurrentEvent(parser);
+                }
+                if (token.isStructStart()) {
+                    depth++;
+                } else if (token.isStructEnd()) {
+                    depth--;
+                }
+            } while (depth > 0 && (token = parser.nextToken()) != null);
+            requireEndOfJson(parser);
+        }
+        return out.toString();
     }
 
 

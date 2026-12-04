@@ -5,6 +5,7 @@ import lombok.experimental.UtilityClass;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * HTTP 请求头常量和工具类
@@ -16,6 +17,19 @@ public class HttpHeaderConstants {
     public static final String CONTENT_LENGTH = "Content-Length";
     public static final String EASY_CONTENT_LENGTH = "Easy-Content-Length";
     public static final String EASY_CONTENT_ENCODING = "Easy-Content-Encoding";
+
+    public static String mediaType(String contentType) {
+        if (contentType == null) {
+            return "";
+        }
+        int semicolon = contentType.indexOf(';');
+        return (semicolon >= 0 ? contentType.substring(0, semicolon) : contentType).trim().toLowerCase(Locale.ROOT);
+    }
+
+    public static boolean isJsonContentType(String contentType) {
+        String type = mediaType(contentType);
+        return "application/json".equals(type) || (type.indexOf('/') > 0 && type.endsWith("+json"));
+    }
 
     /**
      * 常见的HTTP请求头列表（按字母顺序排列）

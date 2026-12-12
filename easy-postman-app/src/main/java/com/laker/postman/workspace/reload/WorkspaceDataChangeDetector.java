@@ -25,35 +25,43 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 记录工作区数据文件的指纹，识别由外部工具产生的修改。
+ * Records fingerprints of workspace data files to detect changes made by external tools.
  * <p>
- * 每次检查都比较内容摘要（数据文件很小，只在窗口获得焦点时检查）：只比较大小和修改时间会漏掉
- * 同大小、同一毫秒内的外部修改。内容与上次快照一致，或就是内存数据最近一次加载/保存的版本时，不视为外部修改。
- * 摘要与结构校验使用同一次读取的内容。
+ * Every check compares content digests (the data files are small and are only checked when the window gains
+ * focus): comparing only size and modification time would miss external edits of the same size within the same
+ * millisecond. Content equal to the last snapshot, or to the version most recently loaded/saved by the in-memory
+ * data, is not treated as an external change. The digest and the structure validation use the content from the
+ * same read.
  */
 @Slf4j
 public class WorkspaceDataChangeDetector {
 
     private Path dataRoot;
-    private final Map<WorkspaceDataFile, FileState> states = new EnumMap<>(WorkspaceDataFile.class);
+    /**
+     * Content digest of each file at the last snapshot ({@code null} when the file did not exist). Only digests are
+     * kept, not contents: collection files can be several MB, and content is only needed within a single check to
+     * decide whether a changed file is loadable.
+     */
+    private final Map<WorkspaceDataFile, String> digests = new EnumMap<>(WorkspaceDataFile.class);
 
     /**
-     * 以磁盘当前内容为基准重新建立快照。
+     * Rebuilds the snapshot using the current on-disk content as the baseline.
      */
     public synchronized void reset(Path dataRoot) {
         this.dataRoot = normalize(dataRoot);
-        states.clear();
+        digests.clear();
         if (this.dataRoot == null) {
             return;
         }
         for (WorkspaceDataFile file : WorkspaceDataFile.values()) {
-            states.put(file, FileState.read(file.resolve(this.dataRoot)));
+            digests.put(file, FileState.read(file.resolve(this.dataRoot)).digest());
         }
     }
 
     /**
-     * 返回自上次快照以来被外部修改的文件，并把快照推进到当前磁盘状态。
-     * 数据目录变化（切换了工作区）时只重建快照，不报告变化。
+     * Returns the files modified externally since the last snapshot and advances the snapshot to the current
+     * on-disk state. When the data directory changes (workspace switch), only the snapshot is rebuilt; no changes
+     * are reported.
      */
     public synchronized WorkspaceDataChanges detect(Path dataRoot) {
         Path normalized = normalize(dataRoot);
@@ -65,14 +73,16 @@ public class WorkspaceDataChangeDetector {
         Set<WorkspaceDataFile> unreadable = EnumSet.noneOf(WorkspaceDataFile.class);
         for (WorkspaceDataFile file : WorkspaceDataFile.values()) {
             Path path = file.resolve(normalized);
-            FileState previous = states.get(file);
+            boolean hadPrevious = digests.containsKey(file);
+            String previousDigest = digests.get(file);
             FileState current = FileState.read(path);
-            states.put(file, current);
-            if (previous != null && Objects.equals(previous.digest(), current.digest())) {
+            digests.put(file, current.digest());
+            if (hadPrevious && Objects.equals(previousDigest, current.digest())) {
                 continue;
             }
-            // 磁盘就是内存数据最近一次加载/保存的版本（如自身保存）时无需重新加载；
-            // 只比较最近一次，历史写入值被外部恢复时仍按外部修改处理。
+            // The disk content is the version most recently loaded/saved by the in-memory data (for example, our
+            // own save), so no reload is needed; only the most recent version is compared. An older written value
+            // restored externally is still treated as an external change.
             if (SafeFileUtil.isLoadedVersion(path, current.digest())) {
                 continue;
             }
@@ -86,15 +96,16 @@ public class WorkspaceDataChangeDetector {
     }
 
     /**
-     * 文件缺失（按空数据加载）或内容是结构正确的 JSON 时才可以重新加载；
-     * 写了一半、格式正确但结构不对的文件都不加载，避免界面被清空。
+     * A file can be reloaded only when it is missing (loaded as empty data) or its content is structurally valid
+     * JSON; part-written files and files that are valid JSON but have the wrong structure are not loaded, so the
+     * UI is not cleared.
      */
     public static boolean isLoadable(WorkspaceDataFile file, Path path) {
         return isLoadable(file, FileState.read(path).content());
     }
 
     /**
-     * @param content 文件内容；{@code null} 表示文件不存在
+     * @param content file content; {@code null} means the file does not exist
      */
     static boolean isLoadable(WorkspaceDataFile file, String content) {
         if (content == null) {
@@ -113,7 +124,8 @@ public class WorkspaceDataChangeDetector {
     }
 
     /**
-     * 尽量使用与真实加载相同的解析逻辑，避免“校验通过、加载失败后按空数据显示”。
+     * Uses the same parsing logic as the real load where possible, so a file that passes validation cannot fail
+     * to load and fall back to empty data.
      */
     private static boolean hasExpectedStructure(WorkspaceDataFile file, JsonNode root, String content) {
         return switch (file) {
@@ -157,10 +169,12 @@ public class WorkspaceDataChangeDetector {
     }
 
     /**
-     * @param digest  内容摘要；文件不存在或不可读时为 {@code null}
-     * @param content 与摘要同一次读取的内容
+     * @param digest content digest; {@code null} when the file does not exist or cannot be read
+     * @param bytes  raw bytes read in the same read as the digest; {@code null} when the file does not exist
      */
-    private record FileState(String digest, String content) {
+    private record FileState(String digest, byte[] bytes) {
+
+        private static final byte[] UNREADABLE = new byte[0];
 
         static FileState read(Path path) {
             try {
@@ -168,11 +182,22 @@ public class WorkspaceDataChangeDetector {
                     return new FileState(null, null);
                 }
                 byte[] bytes = Files.readAllBytes(path);
-                return new FileState(SafeFileUtil.digest(bytes), new String(bytes, StandardCharsets.UTF_8));
+                return new FileState(SafeFileUtil.digest(bytes), bytes);
             } catch (IOException e) {
-                // 存在但暂时读不了（被占用等）：不能当作“文件不存在”按空数据加载
-                return new FileState("unreadable", "");
+                // The file exists but cannot be read temporarily (for example, it is locked): do not treat it
+                // as "missing" and load empty data.
+                return new FileState("unreadable", UNREADABLE);
             }
+        }
+
+        /**
+         * Decodes the bytes read together with the digest. Only called once a file has actually changed: decoding
+         * a large collection file allocates twice its size when it contains non-Latin-1 characters.
+         *
+         * @return file content, or {@code null} when the file does not exist
+         */
+        String content() {
+            return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
         }
     }
 

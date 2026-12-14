@@ -17,6 +17,7 @@ public class Environment {
     private String id;
     private String name;
     private List<Variable> variableList = new ArrayList<>();
+    private EnvironmentProxySettings proxySettings;
     private boolean active = false;
 
     public Environment() {

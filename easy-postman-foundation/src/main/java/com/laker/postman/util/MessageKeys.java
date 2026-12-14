@@ -673,6 +673,14 @@ public final class MessageKeys {
     public static final String ENV_BULK_EDIT_VARIABLES = "env.bulk.edit.variables";
     public static final String ENV_BULK_EDIT_HINT = "env.bulk.edit.hint";
     public static final String ENV_BULK_EDIT_SUPPORTED_FORMATS = "env.bulk.edit.supported.formats";
+    public static final String ENV_PROXY_TAB_TITLE = "env.proxy.tab.title";
+    public static final String ENV_VARIABLES_TAB_TITLE = "env.variables.tab.title";
+    public static final String ENV_PROXY_POLICY = "env.proxy.policy";
+    public static final String ENV_PROXY_POLICY_INHERIT = "env.proxy.policy.inherit";
+    public static final String ENV_PROXY_POLICY_DIRECT = "env.proxy.policy.direct";
+    public static final String ENV_PROXY_POLICY_OVERRIDE = "env.proxy.policy.override";
+    public static final String ENV_PROXY_POLICY_HINT = "env.proxy.policy.hint";
+    public static final String ENV_PROXY_CONFIGURATION_HINT = "env.proxy.configuration.hint";
     public static final String ENV_MENU_IMPORT_EASY = "env.menu.import_easy";
     public static final String ENV_MENU_IMPORT_POSTMAN = "env.menu.import_postman";
     public static final String ENV_MENU_IMPORT_INTELLIJ = "env.menu.import_intellij";

@@ -24,6 +24,7 @@ import com.laker.postman.common.component.list.EnvironmentListCellRenderer;
 import com.laker.postman.common.component.table.EasyVariableTablePanel;
 import com.laker.postman.common.constants.ModernColors;
 import com.laker.postman.model.Environment;
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.environment.EnvironmentItem;
 import com.laker.postman.model.Variable;
 import com.laker.postman.model.Workspace;
@@ -71,6 +72,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
     private boolean isLoadingData = false; // 用于控制是否正在加载数据，防止自动保存
     private SearchTextField tableSearchField; // 表格搜索框
     private JPanel toolbarPanel; // 表格工具栏面板
+    private EnvironmentProxySettingsPanel proxySettingsPanel;
 
     @Override
     protected void initUI() {
@@ -115,7 +117,17 @@ public class EnvironmentPanel extends UiSingletonPanel {
         variablesTablePanel = new EasyVariableTablePanel();
         ToolWindowSurfaceStyle.applyCard(variablesTablePanel);
         tableContainer.add(variablesTablePanel, BorderLayout.CENTER);
-        rightPanel.add(tableContainer, BorderLayout.CENTER);
+        proxySettingsPanel = new EnvironmentProxySettingsPanel(EnvironmentService::saveEnvironment);
+        JTabbedPane environmentDetailTabs = new JTabbedPane();
+        environmentDetailTabs.addTab(
+                I18nUtil.getMessage(MessageKeys.ENV_VARIABLES_TAB_TITLE),
+                tableContainer
+        );
+        environmentDetailTabs.addTab(
+                I18nUtil.getMessage(MessageKeys.ENV_PROXY_TAB_TITLE),
+                proxySettingsPanel
+        );
+        rightPanel.add(environmentDetailTabs, BorderLayout.CENTER);
 
 
         // 使用 JSplitPane 将左右两个面板组合，支持拖动调整大小
@@ -586,6 +598,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
                 variablesTablePanel.clear();
                 originalVariablesSnapshot = JSONUtil.toJsonStr(new ArrayList<>()); // 空快照
             }
+            proxySettingsPanel.setEnvironment(env);
         } finally {
             // 使用 finally 确保标志位一定会被清除，即使发生异常
             isLoadingData = false;
@@ -869,6 +882,9 @@ public class EnvironmentPanel extends UiSingletonPanel {
             for (String key : env.getVariables().keySet()) {
                 copy.addVariable(key, env.getVariable(key));
             }
+            if (env.getProxySettings() != null) {
+                copy.setProxySettings(new EnvironmentProxySettings(env.getProxySettings()));
+            }
             EnvironmentService.saveEnvironment(copy);
             EnvironmentItem copyItem = new EnvironmentItem(copy);
             environmentListModel.addElement(copyItem);
@@ -1021,6 +1037,9 @@ public class EnvironmentPanel extends UiSingletonPanel {
         // 复制所有变量
         for (String key : environment.getVariables().keySet()) {
             copiedEnvironment.addVariable(key, environment.getVariable(key));
+        }
+        if (environment.getProxySettings() != null) {
+            copiedEnvironment.setProxySettings(new EnvironmentProxySettings(environment.getProxySettings()));
         }
 
         // 2. 获取目标工作区的环境文件路径

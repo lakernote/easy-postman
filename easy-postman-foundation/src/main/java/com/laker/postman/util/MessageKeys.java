@@ -681,6 +681,8 @@ public final class MessageKeys {
     public static final String ENV_PROXY_POLICY_OVERRIDE = "env.proxy.policy.override";
     public static final String ENV_PROXY_POLICY_HINT = "env.proxy.policy.hint";
     public static final String ENV_PROXY_CONFIGURATION_HINT = "env.proxy.configuration.hint";
+    public static final String ENV_PROXY_VALIDATION_HOST_REQUIRED = "env.proxy.validation.host_required";
+    public static final String ENV_PROXY_VALIDATION_NOT_SAVED = "env.proxy.validation.not_saved";
     public static final String ENV_MENU_IMPORT_EASY = "env.menu.import_easy";
     public static final String ENV_MENU_IMPORT_POSTMAN = "env.menu.import_postman";
     public static final String ENV_MENU_IMPORT_INTELLIJ = "env.menu.import_intellij";

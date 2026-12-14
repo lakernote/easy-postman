@@ -83,13 +83,22 @@ public class AppHttpRuntimeSettingsAdapterTest {
         backup.putAll(props);
         try {
             props.setProperty("proxy_enabled", "true");
+            props.setProperty("proxy_host", "global-proxy.example");
+            props.setProperty("proxy_port", "3128");
+            props.setProperty("proxy_username", "global-user");
+            props.setProperty("proxy_password", "global-password");
             EnvironmentProxySettings proxy = new EnvironmentProxySettings();
             proxy.setEnabled(false);
             Environment environment = new Environment("Internal Dev");
             environment.setProxySettings(proxy);
 
             try (RunScopedVariableContext ignored = RunScopedVariableContext.open(environment, null)) {
-                assertFalse(new AppHttpRuntimeSettingsAdapter().isProxyEnabled());
+                AppHttpRuntimeSettingsAdapter settings = new AppHttpRuntimeSettingsAdapter();
+                assertFalse(settings.isProxyEnabled());
+                assertEquals(settings.getProxyHost(), "");
+                assertEquals(settings.getProxyPort(), 0);
+                assertEquals(settings.getProxyUsername(), "");
+                assertEquals(settings.getProxyPassword(), "");
             }
         } finally {
             props.clear();

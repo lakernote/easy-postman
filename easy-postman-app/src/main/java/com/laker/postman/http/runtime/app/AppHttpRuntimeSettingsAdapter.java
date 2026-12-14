@@ -47,31 +47,34 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
     @Override
     public String getProxyMode() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null && proxy.getMode() != null
-                ? proxy.getMode()
-                : SettingManager.getProxyMode();
+        if (hasProxyOverride(proxy)) {
+            return proxy.getMode() == null ? PROXY_MODE_MANUAL : proxy.getMode();
+        }
+        return SettingManager.getProxyMode();
     }
 
     @Override
     public String getProxyType() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null && proxy.getType() != null
-                ? proxy.getType()
-                : SettingManager.getProxyType();
+        if (hasProxyOverride(proxy)) {
+            return proxy.getType() == null ? PROXY_TYPE_HTTP : proxy.getType();
+        }
+        return SettingManager.getProxyType();
     }
 
     @Override
     public String getProxyHost() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null && proxy.getHost() != null
-                ? proxy.getHost()
-                : SettingManager.getProxyHost();
+        if (hasProxyOverride(proxy)) {
+            return proxy.getHost() == null ? "" : proxy.getHost();
+        }
+        return SettingManager.getProxyHost();
     }
 
     @Override
     public int getProxyPort() {
         EnvironmentProxySettings proxy = environmentProxy();
-        String value = proxy != null && proxy.getEnabled() != null
+        String value = hasProxyOverride(proxy)
                 ? proxy.getPort()
                 : SettingManager.getProxyPortText();
         return parseRuntimeProxyPort(value);
@@ -80,23 +83,25 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
     @Override
     public String getProxyUsername() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null && proxy.getUsername() != null
-                ? proxy.getUsername()
-                : SettingManager.getProxyUsername();
+        if (hasProxyOverride(proxy)) {
+            return proxy.getUsername() == null ? "" : proxy.getUsername();
+        }
+        return SettingManager.getProxyUsername();
     }
 
     @Override
     public String getProxyPassword() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null && proxy.getPassword() != null
-                ? proxy.getPassword()
-                : SettingManager.getProxyPassword();
+        if (hasProxyOverride(proxy)) {
+            return proxy.getPassword() == null ? "" : proxy.getPassword();
+        }
+        return SettingManager.getProxyPassword();
     }
 
     @Override
     public boolean isProxySslVerificationDisabled() {
         EnvironmentProxySettings proxy = environmentProxy();
-        return proxy != null && proxy.getEnabled() != null
+        return hasProxyOverride(proxy)
                 ? proxy.isSslVerificationDisabled()
                 : SettingManager.isProxySslVerificationDisabled();
     }
@@ -129,5 +134,9 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
             environment = EnvironmentService.getActiveEnvironment();
         }
         return environment == null ? null : environment.getProxySettings();
+    }
+
+    private boolean hasProxyOverride(EnvironmentProxySettings proxy) {
+        return proxy != null && proxy.getEnabled() != null;
     }
 }

@@ -1,5 +1,6 @@
 package com.laker.postman.panel.env;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.laker.postman.common.component.EasyPasswordField;
 import com.laker.postman.common.component.ToolWindowSurfaceStyle;
 import com.laker.postman.common.constants.ModernColors;
@@ -31,6 +32,7 @@ final class EnvironmentProxySettingsPanel extends JPanel {
     private final JTextField usernameField;
     private final EasyPasswordField passwordField;
     private final JCheckBox sslVerificationDisabledCheckBox;
+    private final JLabel validationLabel;
 
     private Environment environment;
     private boolean loading;
@@ -61,6 +63,9 @@ final class EnvironmentProxySettingsPanel extends JPanel {
         sslVerificationDisabledCheckBox = new JCheckBox(
                 I18nUtil.getMessage(MessageKeys.SETTINGS_PROXY_SSL_VERIFICATION_CHECKBOX)
         );
+        validationLabel = createHint(MessageKeys.ENV_PROXY_VALIDATION_NOT_SAVED);
+        validationLabel.setForeground(ModernColors.getError());
+        validationLabel.setVisible(false);
 
         JPanel form = new JPanel(new MigLayout(
                 "insets 10 12 12 12, fillx, novisualpadding, gapy 8",
@@ -80,6 +85,7 @@ final class EnvironmentProxySettingsPanel extends JPanel {
         addRow(form, MessageKeys.SETTINGS_PROXY_USERNAME, usernameField);
         addRow(form, MessageKeys.SETTINGS_PROXY_PASSWORD, passwordField);
         form.add(sslVerificationDisabledCheckBox, "span 2, growx, wrap");
+        form.add(validationLabel, "span 2, growx, wrap");
 
         JScrollPane scrollPane = new JScrollPane(form);
         scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -106,6 +112,7 @@ final class EnvironmentProxySettingsPanel extends JPanel {
             passwordField.setText(settings.getPassword());
             sslVerificationDisabledCheckBox.setSelected(settings.isSslVerificationDisabled());
             updateInputState();
+            clearValidationState();
         } finally {
             loading = false;
         }
@@ -167,9 +174,16 @@ final class EnvironmentProxySettingsPanel extends JPanel {
         }
         if (behaviorCombo.getSelectedIndex() == INHERIT_INDEX) {
             environment.setProxySettings(null);
+            clearValidationState();
+        } else if (behaviorCombo.getSelectedIndex() == DIRECT_INDEX) {
+            environment.setProxySettings(buildDirectOverride());
+            clearValidationState();
         } else {
+            if (!validateOverride()) {
+                return;
+            }
             EnvironmentProxySettings settings = new EnvironmentProxySettings();
-            settings.setEnabled(behaviorCombo.getSelectedIndex() == OVERRIDE_INDEX);
+            settings.setEnabled(true);
             settings.setMode(modeCombo.getSelectedIndex() == 1
                     ? SettingManager.PROXY_MODE_SYSTEM
                     : SettingManager.PROXY_MODE_MANUAL);
@@ -182,6 +196,7 @@ final class EnvironmentProxySettingsPanel extends JPanel {
             settings.setPassword(authCheckBox.isSelected() ? new String(passwordField.getPassword()) : "");
             settings.setSslVerificationDisabled(sslVerificationDisabledCheckBox.isSelected());
             environment.setProxySettings(settings);
+            clearValidationState();
         }
         if (environmentChangedConsumer != null) {
             environmentChangedConsumer.accept(environment);
@@ -195,11 +210,61 @@ final class EnvironmentProxySettingsPanel extends JPanel {
         EnvironmentProxySettings settings = new EnvironmentProxySettings();
         settings.setMode(SettingManager.getProxyMode());
         settings.setType(SettingManager.getProxyType());
-        settings.setHost(SettingManager.getProxyHost());
-        settings.setPort(SettingManager.getProxyPortText());
-        settings.setUsername(SettingManager.getProxyUsername());
-        settings.setPassword(SettingManager.getProxyPassword());
         settings.setSslVerificationDisabled(SettingManager.isProxySslVerificationDisabled());
+        return settings;
+    }
+
+    private boolean validateOverride() {
+        boolean manual = modeCombo.getSelectedIndex() == 0;
+        boolean hostValid = !manual || isValidHost(hostField.getText());
+        boolean portValid = !manual || isValidPort(portField.getText());
+        setValidation(hostField, hostValid, MessageKeys.ENV_PROXY_VALIDATION_HOST_REQUIRED);
+        setValidation(portField, portValid, MessageKeys.SETTINGS_VALIDATION_PORT_ERROR);
+        validationLabel.setVisible(!hostValid || !portValid);
+        return hostValid && portValid;
+    }
+
+    private void clearValidationState() {
+        hostField.putClientProperty(FlatClientProperties.OUTLINE, null);
+        portField.putClientProperty(FlatClientProperties.OUTLINE, null);
+        hostField.setToolTipText(null);
+        portField.setToolTipText(null);
+        validationLabel.setVisible(false);
+    }
+
+    private static void setValidation(JTextField field, boolean valid, String messageKey) {
+        field.putClientProperty(
+                FlatClientProperties.OUTLINE,
+                valid ? null : FlatClientProperties.OUTLINE_ERROR
+        );
+        field.setToolTipText(valid ? null : I18nUtil.getMessage(messageKey));
+    }
+
+    static boolean isValidHost(String host) {
+        return host != null && !host.trim().isEmpty();
+    }
+
+    static boolean isValidPort(String port) {
+        if (port == null || port.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            int value = Integer.parseInt(port.trim());
+            return value > 0 && value <= 65535;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    static EnvironmentProxySettings buildDirectOverride() {
+        EnvironmentProxySettings settings = new EnvironmentProxySettings();
+        settings.setEnabled(false);
+        settings.setMode(null);
+        settings.setType(null);
+        settings.setHost(null);
+        settings.setPort(null);
+        settings.setUsername(null);
+        settings.setPassword(null);
         return settings;
     }
 

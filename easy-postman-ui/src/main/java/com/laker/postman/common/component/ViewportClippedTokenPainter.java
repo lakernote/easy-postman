@@ -29,7 +29,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
                        RSyntaxTextArea host, TabExpander e) {
         return shouldChunk(token, host, x)
                 ? paintLongToken(token, graphics, x, y, host, e, 0,
-                (slice, sliceX) -> nativePainter(host).paint(slice, graphics, sliceX, y, host, e))
+                (slice, sliceX) -> painterFor(slice, host).paint(slice, graphics, sliceX, y, host, e))
                 : super.paint(token, graphics, x, y, host, e);
     }
 
@@ -38,7 +38,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
                        RSyntaxTextArea host, TabExpander e, float clipStart) {
         return shouldChunk(token, host, x)
                 ? paintLongToken(token, graphics, x, y, host, e, clipStart,
-                (slice, sliceX) -> nativePainter(host).paint(slice, graphics, sliceX, y, host, e, clipStart))
+                (slice, sliceX) -> painterFor(slice, host).paint(slice, graphics, sliceX, y, host, e, clipStart))
                 : super.paint(token, graphics, x, y, host, e, clipStart);
     }
 
@@ -47,7 +47,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
                        RSyntaxTextArea host, TabExpander e, float clipStart, boolean paintBG) {
         return shouldChunk(token, host, x)
                 ? paintLongToken(token, graphics, x, y, host, e, clipStart,
-                (slice, sliceX) -> nativePainter(host).paint(
+                (slice, sliceX) -> painterFor(slice, host).paint(
                         slice, graphics, sliceX, y, host, e, clipStart, paintBG))
                 : super.paint(token, graphics, x, y, host, e, clipStart, paintBG);
     }
@@ -57,7 +57,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
                                RSyntaxTextArea host, TabExpander e, boolean useSTC) {
         return shouldChunk(token, host, x)
                 ? paintLongToken(token, graphics, x, y, host, e, 0,
-                (slice, sliceX) -> nativePainter(host).paintSelected(
+                (slice, sliceX) -> painterFor(slice, host).paintSelected(
                         slice, graphics, sliceX, y, host, e, useSTC))
                 : super.paintSelected(token, graphics, x, y, host, e, useSTC);
     }
@@ -67,7 +67,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
                                RSyntaxTextArea host, TabExpander e, float clipStart, boolean useSTC) {
         return shouldChunk(token, host, x)
                 ? paintLongToken(token, graphics, x, y, host, e, clipStart,
-                (slice, sliceX) -> nativePainter(host).paintSelected(
+                (slice, sliceX) -> painterFor(slice, host).paintSelected(
                         slice, graphics, sliceX, y, host, e, clipStart, useSTC))
                 : super.paintSelected(token, graphics, x, y, host, e, clipStart, useSTC);
     }
@@ -75,6 +75,7 @@ public class ViewportClippedTokenPainter extends StandardEditorTokenPainter {
     private float paintLongToken(Token token, Graphics2D graphics, float x, float y,
                                  RSyntaxTextArea host, TabExpander e, float clipStart,
                                  SlicePainter slicePainter) {
+        applyTextAntialiasing(graphics, host);
         Font resolvedFont = host.getFontForToken(token);
         ClipRange clipRange = resolveClipRange(graphics, clipStart);
         Shape originalClip = constrainClip(graphics, clipRange);

@@ -79,16 +79,14 @@ public class ScriptSnippetManager {
         }
 
         @Override
-        public boolean isAutoActivateOkay(JTextComponent tc) {
+        public boolean isAutoActivateOkay(JTextComponent tc, int offs) {
             Document doc = tc.getDocument();
-            int caret = tc.getCaretPosition();
-
-            if (caret <= 0) {
+            if (offs < 0 || offs >= doc.getLength()) {
                 return false;
             }
 
             try {
-                char ch = doc.getText(caret - 1, 1).charAt(0);
+                char ch = doc.getText(offs, 1).charAt(0);
                 return isCompletionTriggerChar(ch);
             } catch (BadLocationException e) {
                 return false;

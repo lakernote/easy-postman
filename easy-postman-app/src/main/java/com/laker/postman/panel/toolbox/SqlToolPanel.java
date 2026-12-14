@@ -176,7 +176,6 @@ public class SqlToolPanel extends JPanel {
         RSyntaxTextArea textArea = new FallbackAwareRSyntaxTextArea(10, 40);
         textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_SQL);
         textArea.setCodeFoldingEnabled(true);
-        textArea.setAntiAliasingEnabled(true);
         textArea.setAutoIndentEnabled(true);
         textArea.setTabSize(2);
         textArea.setTabsEmulated(true);

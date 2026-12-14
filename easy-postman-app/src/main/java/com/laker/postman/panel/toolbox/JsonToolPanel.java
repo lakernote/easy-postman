@@ -129,7 +129,6 @@ public class JsonToolPanel extends JPanel {
         RSyntaxTextArea textArea = new FallbackAwareRSyntaxTextArea(10, 40);
         textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JSON);
         textArea.setCodeFoldingEnabled(true); // 启用代码折叠
-        textArea.setAntiAliasingEnabled(true); // 抗锯齿
         textArea.setAutoIndentEnabled(true); // 自动缩进
         textArea.setTabSize(2); // Tab大小为2个空格
         textArea.setTabsEmulated(true); // 用空格模拟Tab

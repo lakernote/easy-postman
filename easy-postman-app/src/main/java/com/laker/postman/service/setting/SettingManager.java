@@ -859,4 +859,12 @@ public class SettingManager {
     public static void setEditorFontSize(int size) {
         put(AppSettingKeys.EDITOR_FONT_SIZE, size);
     }
+
+    public static boolean isEditorAntiAliasingEnabled() {
+        return get(AppSettingKeys.EDITOR_ANTI_ALIASING);
+    }
+
+    public static void setEditorAntiAliasingEnabled(boolean enabled) {
+        put(AppSettingKeys.EDITOR_ANTI_ALIASING, enabled);
+    }
 }

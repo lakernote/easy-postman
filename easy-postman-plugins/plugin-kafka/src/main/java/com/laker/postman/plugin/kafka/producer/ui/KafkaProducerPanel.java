@@ -122,7 +122,6 @@ public class KafkaProducerPanel extends JPanel {
         payloadArea = new FallbackAwareRSyntaxTextArea();
         payloadArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JSON);
         payloadArea.setCodeFoldingEnabled(true);
-        payloadArea.setAntiAliasingEnabled(true);
         payloadArea.setText("{\n  \"message\": \"hello kafka\"\n}");
         payloadArea.getInputMap().put(KeyStroke.getKeyStroke("control ENTER"), ACTION_KAFKA_SEND);
         payloadArea.getInputMap().put(KeyStroke.getKeyStroke("meta ENTER"), ACTION_KAFKA_SEND);

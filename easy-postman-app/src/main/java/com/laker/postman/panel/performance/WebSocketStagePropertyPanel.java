@@ -23,6 +23,7 @@ import com.laker.postman.util.I18nUtil;
 import com.laker.postman.util.MessageKeys;
 import lombok.extern.slf4j.Slf4j;
 import org.fife.ui.autocomplete.AutoCompletion;
+import org.fife.ui.autocomplete.DescWindowVisibility;
 import org.fife.ui.rsyntaxtextarea.AbstractTokenMakerFactory;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
@@ -444,7 +445,6 @@ public class WebSocketStagePropertyPanel extends JPanel {
     }
 
     private void configureBaseEditor(RSyntaxTextArea area) {
-        area.setAntiAliasingEnabled(true);
         area.setPaintTabLines(true);
         area.setTabSize(4);
         area.setLineWrap(true);
@@ -473,7 +473,7 @@ public class WebSocketStagePropertyPanel extends JPanel {
         ac.setAutoActivationEnabled(true);
         ac.setAutoActivationDelay(200);
         ac.setAutoCompleteSingleChoices(false);
-        ac.setShowDescWindow(true);
+        ac.setDescWindowVisibility(DescWindowVisibility.ALWAYS);
         ac.setParameterAssistanceEnabled(false);
         ac.install(area);
         return ac;

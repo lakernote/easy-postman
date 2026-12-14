@@ -388,7 +388,6 @@ public class SnippetDialog extends JDialog {
         editor.setEditable(false);
         editor.setLineWrap(false);
         editor.setCodeFoldingEnabled(true);
-        editor.setAntiAliasingEnabled(true);
         editor.setPaintTabLines(true);
         editor.setHighlightCurrentLine(false);
         editor.setTabSize(4);

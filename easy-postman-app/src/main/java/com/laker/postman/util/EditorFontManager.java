@@ -127,10 +127,15 @@ public class EditorFontManager {
         return resolveDefaultEditorFallbackFontFamily(availableFontFamilyNames(), System.getProperty("os.name", ""));
     }
 
+    /**
+     * Applies the configured editor font and text anti-aliasing. RSyntaxTextArea always enables
+     * anti-aliasing by default, so the configured state must be set explicitly on every editor.
+     */
     public static void applyConfiguredEditorFont(RSyntaxTextArea area) {
         if (area == null) {
             return;
         }
+        area.setAntiAliasingEnabled(SettingManager.isEditorAntiAliasingEnabled());
         area.setFont(getConfiguredEditorFont());
         area.putClientProperty(
                 EditorFontProperties.FALLBACK_FONT_CLIENT_PROPERTY,

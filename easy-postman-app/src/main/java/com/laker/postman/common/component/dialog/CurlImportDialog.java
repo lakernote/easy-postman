@@ -79,7 +79,6 @@ public class CurlImportDialog extends JDialog {
         editor.setEditable(true);
         editor.setLineWrap(true);
         editor.setWrapStyleWord(true);
-        editor.setAntiAliasingEnabled(true);
         editor.setAutoIndentEnabled(true);
         editor.setTabSize(2);
         EditorThemeUtil.loadTheme(editor);

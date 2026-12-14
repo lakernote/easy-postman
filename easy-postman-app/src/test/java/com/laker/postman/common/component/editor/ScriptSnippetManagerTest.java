@@ -26,16 +26,17 @@ public class ScriptSnippetManagerTest {
         PluginRuntime.getRegistry().clear();
     }
 
-    @Test(description = "在已有脚本中间编辑时，自动补全应基于光标前字符触发")
-    public void testAutoActivateUsesCaretPositionInsideExistingScript() {
+    @Test(description = "在已有脚本中间编辑时，自动补全应基于刚插入的字符触发")
+    public void testAutoActivateUsesInsertedOffsetInsideExistingScript() {
         DefaultCompletionProvider provider =
                 (DefaultCompletionProvider) ScriptSnippetManager.createCompletionProvider();
         JTextArea textArea = new JTextArea("const token = pm.response.text();");
 
-        int caretAfterPmDot = textArea.getText().indexOf("pm.") + "pm.".length();
-        textArea.setCaretPosition(caretAfterPmDot);
+        int insertedDotOffset = textArea.getText().indexOf("pm.") + "pm".length();
+        // AutoComplete 4.x 传入刚插入字符的偏移；此时光标可能尚未更新
+        textArea.setCaretPosition(0);
 
-        assertTrue(provider.isAutoActivateOkay(textArea));
+        assertTrue(provider.isAutoActivateOkay(textArea, insertedDotOffset));
     }
 
     @Test(description = "Built-in and plugin completions stay sorted after bulk loading (lookups use binary search)")
@@ -69,15 +70,15 @@ public class ScriptSnippetManagerTest {
         assertNotNull(findCompletion(provider, "pm.environment.get"));
     }
 
-    @Test(description = "光标在开头时不应触发自动补全")
-    public void testAutoActivateReturnsFalseAtDocumentStart() {
+    @Test(description = "偏移越界或插入的字符不是补全触发字符时不应触发自动补全")
+    public void testAutoActivateReturnsFalseForInvalidOffsetOrNonTriggerChar() {
         DefaultCompletionProvider provider =
                 (DefaultCompletionProvider) ScriptSnippetManager.createCompletionProvider();
-        JTextArea textArea = new JTextArea("pm.response.json()");
+        JTextArea textArea = new JTextArea("pm.response.json() ");
 
-        textArea.setCaretPosition(0);
-
-        assertFalse(provider.isAutoActivateOkay(textArea));
+        assertFalse(provider.isAutoActivateOkay(textArea, -1));
+        assertFalse(provider.isAutoActivateOkay(textArea, textArea.getDocument().getLength()));
+        assertFalse(provider.isAutoActivateOkay(textArea, textArea.getText().indexOf(' ')));
     }
 
     @Test(description = "插件中立补全贡献最终应适配成 RSyntax basic/shorthand completion")

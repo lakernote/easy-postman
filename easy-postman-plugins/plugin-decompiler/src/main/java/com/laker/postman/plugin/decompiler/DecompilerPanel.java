@@ -296,7 +296,6 @@ public class DecompilerPanel extends JPanel {
         codeArea = new FallbackAwareRSyntaxTextArea();
         codeArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JAVA);
         codeArea.setCodeFoldingEnabled(true);
-        codeArea.setAntiAliasingEnabled(true);
         codeArea.setEditable(false);
         codeArea.setMargin(new Insets(10, 10, 10, 10));
 

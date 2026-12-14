@@ -374,6 +374,10 @@ class AppSettingKeys {
             DEFAULT_EDITOR_FONT_SIZE,
             value -> clamp(value, 8, 32)
     );
+    static final SettingKey<Boolean> EDITOR_ANTI_ALIASING = SettingKey.booleanKey(
+            "editor_anti_aliasing",
+            true
+    );
 
     static int defaultPerformanceJsContextPoolSize() {
         return Math.max(16, Runtime.getRuntime().availableProcessors() * 4);

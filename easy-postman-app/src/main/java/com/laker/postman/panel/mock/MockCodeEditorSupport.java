@@ -86,12 +86,11 @@ final class MockCodeEditorSupport {
 
     private static final class MockCompletionProvider extends DefaultCompletionProvider {
         @Override
-        public boolean isAutoActivateOkay(JTextComponent component) {
+        public boolean isAutoActivateOkay(JTextComponent component, int offs) {
             Document document = component.getDocument();
-            int caret = component.getCaretPosition();
-            if (caret <= 0) return false;
+            if (offs < 0 || offs >= document.getLength()) return false;
             try {
-                return isValidChar(document.getText(caret - 1, 1).charAt(0));
+                return isValidChar(document.getText(offs, 1).charAt(0));
             } catch (BadLocationException ignored) {
                 return false;
             }

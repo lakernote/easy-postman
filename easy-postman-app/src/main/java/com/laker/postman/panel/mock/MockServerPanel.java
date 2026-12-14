@@ -395,7 +395,6 @@ public class MockServerPanel extends UiSingletonPanel {
         scriptEditor.setAutoIndentEnabled(true);
         scriptEditor.setBracketMatchingEnabled(true);
         scriptEditor.setMarkOccurrences(true);
-        scriptEditor.setAntiAliasingEnabled(true);
         scriptEditor.setTabSize(4);
         EditorThemeUtil.loadTheme(scriptEditor);
         EditorThemeUtil.installViewportClippedTokenPainter(scriptEditor);

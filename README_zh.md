@@ -190,6 +190,7 @@ java -jar easy-postman.jar functional run /srv/api-workspace --bail --out target
 | [插件架构](docs/PLUGINS_zh.md) | 插件开发、在线与离线安装 |
 | [脚本 API](docs/SCRIPT_API_REFERENCE_zh.md) | 请求前和测试脚本参考 |
 | [构建指南](docs/BUILD_zh.md) | 源码构建和原生安装包 |
+| [JVM 参数](docs/JVM_OPTIONS_zh.md) | 修改安装包的堆内存、GC 等 JVM 参数 |
 | [常见问题](docs/FQA.MD) | 安装和使用问题 |
 
 ## 🛠️ 开发与贡献

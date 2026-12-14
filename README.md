@@ -190,6 +190,7 @@ java -jar easy-postman.jar functional run /srv/api-workspace --bail --out target
 | [Plugin architecture](docs/PLUGINS_zh.md) | Plugin development and online/offline installation |
 | [Script API](docs/SCRIPT_API_REFERENCE_zh.md) | Pre-request and test script reference |
 | [Build guide](docs/BUILD_zh.md) | Source builds and native installers |
+| [JVM options](docs/JVM_OPTIONS.md) | Change heap size, GC, and other JVM options for installed packages |
 | [FAQ](docs/FQA.MD) | Installation and usage questions |
 
 ## 🛠️ Development and contributing

@@ -34,4 +34,12 @@ public class EnvironmentProxySettingsPanelTest {
         assertFalse(EnvironmentProxySettingsPanel.isValidPort("65536"));
         assertTrue(EnvironmentProxySettingsPanel.isValidPort("8080"));
     }
+
+    @Test
+    public void shouldRejectBlankProxyCredentials() {
+        assertFalse(EnvironmentProxySettingsPanel.isValidCredential(null));
+        assertFalse(EnvironmentProxySettingsPanel.isValidCredential(""));
+        assertFalse(EnvironmentProxySettingsPanel.isValidCredential("  "));
+        assertTrue(EnvironmentProxySettingsPanel.isValidCredential("credential"));
+    }
 }

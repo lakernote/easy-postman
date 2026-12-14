@@ -216,19 +216,29 @@ final class EnvironmentProxySettingsPanel extends JPanel {
 
     private boolean validateOverride() {
         boolean manual = modeCombo.getSelectedIndex() == 0;
+        boolean authEnabled = authCheckBox.isSelected();
         boolean hostValid = !manual || isValidHost(hostField.getText());
         boolean portValid = !manual || isValidPort(portField.getText());
+        boolean usernameValid = !authEnabled || isValidCredential(usernameField.getText());
+        boolean passwordValid = !authEnabled || isValidCredential(new String(passwordField.getPassword()));
         setValidation(hostField, hostValid, MessageKeys.ENV_PROXY_VALIDATION_HOST_REQUIRED);
         setValidation(portField, portValid, MessageKeys.SETTINGS_VALIDATION_PORT_ERROR);
-        validationLabel.setVisible(!hostValid || !portValid);
-        return hostValid && portValid;
+        setValidation(usernameField, usernameValid, MessageKeys.SETTINGS_PROXY_AUTH_REQUIRED);
+        setValidation(passwordField, passwordValid, MessageKeys.SETTINGS_PROXY_AUTH_REQUIRED);
+        boolean valid = hostValid && portValid && usernameValid && passwordValid;
+        validationLabel.setVisible(!valid);
+        return valid;
     }
 
     private void clearValidationState() {
         hostField.putClientProperty(FlatClientProperties.OUTLINE, null);
         portField.putClientProperty(FlatClientProperties.OUTLINE, null);
+        usernameField.putClientProperty(FlatClientProperties.OUTLINE, null);
+        passwordField.putClientProperty(FlatClientProperties.OUTLINE, null);
         hostField.setToolTipText(null);
         portField.setToolTipText(null);
+        usernameField.setToolTipText(null);
+        passwordField.setToolTipText(null);
         validationLabel.setVisible(false);
     }
 
@@ -254,6 +264,10 @@ final class EnvironmentProxySettingsPanel extends JPanel {
         } catch (NumberFormatException ignored) {
             return false;
         }
+    }
+
+    static boolean isValidCredential(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     static EnvironmentProxySettings buildDirectOverride() {

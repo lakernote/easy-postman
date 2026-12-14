@@ -220,7 +220,6 @@ final class MockCodeExamplesDialog extends JDialog {
         editor.setEditable(false);
         editor.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT);
         editor.setCodeFoldingEnabled(true);
-        editor.setAntiAliasingEnabled(true);
         EditorThemeUtil.loadTheme(editor);
         EditorThemeUtil.installViewportClippedTokenPainter(editor);
         return editor;

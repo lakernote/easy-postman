@@ -36,7 +36,7 @@ public class AutoCompleteDemo extends JFrame {
       ac.setAutoCompleteEnabled(true);
       ac.setAutoActivationDelay(100);
       ac.setAutoCompleteSingleChoices(true);
-      ac.setShowDescWindow(true);
+      ac.setDescWindowVisibility(DescWindowVisibility.ALWAYS);
       ac.setTriggerKey(KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0));
       ac.install(textArea);
 

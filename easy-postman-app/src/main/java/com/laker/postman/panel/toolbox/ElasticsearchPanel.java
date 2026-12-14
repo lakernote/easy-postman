@@ -2076,7 +2076,6 @@ public class ElasticsearchPanel extends JPanel {
         RSyntaxTextArea area = new FallbackAwareRSyntaxTextArea(10, 60);
         area.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JSON);
         area.setCodeFoldingEnabled(true);
-        area.setAntiAliasingEnabled(true);
         area.setEditable(editable);
         EditorThemeUtil.loadTheme(area);
         return area;

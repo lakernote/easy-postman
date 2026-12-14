@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 public class SettingManagerEditorFontSettingsTest {
 
@@ -27,17 +29,21 @@ public class SettingManagerEditorFontSettingsTest {
             assertEquals(SettingManager.getEditorFontName(), "");
             assertEquals(SettingManager.getEditorFontFallbackName(), "");
             assertEquals(SettingManager.getEditorFontSize(), 13);
+            assertTrue(SettingManager.isEditorAntiAliasingEnabled());
 
             SettingManager.setEditorFontName("Consolas");
             SettingManager.setEditorFontFallbackName("Microsoft YaHei UI");
             SettingManager.setEditorFontSize(99);
+            SettingManager.setEditorAntiAliasingEnabled(false);
 
             assertEquals(SettingManager.getEditorFontName(), "Consolas");
             assertEquals(SettingManager.getEditorFontFallbackName(), "Microsoft YaHei UI");
             assertEquals(SettingManager.getEditorFontSize(), 32);
+            assertFalse(SettingManager.isEditorAntiAliasingEnabled());
             assertEquals(props.getProperty("editor_font_name"), "Consolas");
             assertEquals(props.getProperty("editor_font_fallback_name"), "Microsoft YaHei UI");
             assertEquals(props.getProperty("editor_font_size"), "32");
+            assertEquals(props.getProperty("editor_anti_aliasing"), "false");
         } finally {
             props.clear();
             props.putAll(backup);

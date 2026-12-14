@@ -65,6 +65,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
     private JComboBox<String> editorFontNameComboBox;
     private JComboBox<String> editorFontFallbackNameComboBox;
     private JTextField editorFontSizeField;
+    private JCheckBox editorAntiAliasingCheckBox;
     private JLabel editorFontPreviewLabel;
     private DefaultListModel<SidebarTabSettingItem> sidebarTabListModel;
     private JList<SidebarTabSettingItem> sidebarTabList;
@@ -286,6 +287,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
         trackComponentValue(editorFontNameComboBox);
         trackComponentValue(editorFontFallbackNameComboBox);
         trackComponentValue(editorFontSizeField);
+        trackComponentValue(editorAntiAliasingCheckBox);
         trackComponentValue(sidebarTabsStateField);
     }
 
@@ -428,6 +430,16 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
         editorFontSection.add(editorFontSizeRow);
         editorFontSection.add(createVerticalSpace(FIELD_SPACING));
 
+        editorAntiAliasingCheckBox = new JCheckBox(
+                I18nUtil.getMessage(MessageKeys.SETTINGS_EDITOR_ANTI_ALIASING),
+                SettingManager.isEditorAntiAliasingEnabled()
+        );
+        editorFontSection.add(createCheckBoxRow(
+                editorAntiAliasingCheckBox,
+                I18nUtil.getMessage(MessageKeys.SETTINGS_EDITOR_ANTI_ALIASING_TOOLTIP)
+        ));
+        editorFontSection.add(createVerticalSpace(FIELD_SPACING));
+
         editorFontPreviewLabel = new EditorFontPreviewLabel(I18nUtil.getMessage(MessageKeys.SETTINGS_EDITOR_FONT_PREVIEW));
         editorFontPreviewLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         editorFontPreviewLabel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -439,6 +451,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
 
         editorFontNameComboBox.addActionListener(e -> updateEditorFontPreview());
         editorFontFallbackNameComboBox.addActionListener(e -> updateEditorFontPreview());
+        editorAntiAliasingCheckBox.addActionListener(e -> updateEditorFontPreview());
         editorFontSizeField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void changedUpdate(javax.swing.event.DocumentEvent e) {
                 updateEditorFontPreview();
@@ -721,6 +734,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
             editorFontPreviewLabel.setFont(primaryFont);
             if (editorFontPreviewLabel instanceof EditorFontPreviewLabel editorPreviewLabel) {
                 editorPreviewLabel.setPreviewFonts(primaryFont, fallbackFont);
+                editorPreviewLabel.setAntiAliasingEnabled(editorAntiAliasingCheckBox.isSelected());
             }
 
             String fallbackFontName = getSelectedCustomFont(editorFontFallbackNameComboBox);
@@ -1065,6 +1079,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
             String oldEditorFontName = SettingManager.getEditorFontName();
             String oldEditorFontFallbackName = SettingManager.getEditorFontFallbackName();
             int oldEditorFontSize = SettingManager.getEditorFontSize();
+            boolean oldEditorAntiAliasing = SettingManager.isEditorAntiAliasingEnabled();
 
             // 保存字体设置
             int fontNameIndex = fontNameComboBox.getSelectedIndex();
@@ -1089,12 +1104,15 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
             SettingManager.setEditorFontName(newEditorFontName);
             SettingManager.setEditorFontFallbackName(newEditorFontFallbackName);
             SettingManager.setEditorFontSize(newEditorFontSize);
+            boolean newEditorAntiAliasing = editorAntiAliasingCheckBox.isSelected();
+            SettingManager.setEditorAntiAliasingEnabled(newEditorAntiAliasing);
 
             // 判断字体是否真的有变化（处理 null 情况）
             boolean fontChanged = !Objects.equals(newFontName, oldFontName) || newFontSize != oldFontSize;
             boolean editorFontChanged = !Objects.equals(newEditorFontName, oldEditorFontName)
                     || !Objects.equals(newEditorFontFallbackName, oldEditorFontFallbackName)
-                    || newEditorFontSize != oldEditorFontSize;
+                    || newEditorFontSize != oldEditorFontSize
+                    || newEditorAntiAliasing != oldEditorAntiAliasing;
 
             // 如果字体有变化，立即应用字体设置到整个应用
             if (fontChanged) {
@@ -1120,6 +1138,7 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
             trackComponentValue(editorFontNameComboBox);
             trackComponentValue(editorFontFallbackNameComboBox);
             trackComponentValue(editorFontSizeField);
+            trackComponentValue(editorAntiAliasingCheckBox);
             trackComponentValue(sidebarTabsStateField);
             setHasUnsavedChanges(false);
 
@@ -1165,9 +1184,17 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
     private static final class EditorFontPreviewLabel extends JLabel {
         private Font primaryFont;
         private Font fallbackFont;
+        private boolean antiAliasingEnabled = true;
 
         private EditorFontPreviewLabel(String text) {
             super(text);
+        }
+
+        private void setAntiAliasingEnabled(boolean antiAliasingEnabled) {
+            if (this.antiAliasingEnabled != antiAliasingEnabled) {
+                this.antiAliasingEnabled = antiAliasingEnabled;
+                repaint();
+            }
         }
 
         private void setPreviewFonts(Font primaryFont, Font fallbackFont) {
@@ -1270,8 +1297,12 @@ public class UISettingsPanelModern extends ModernSettingsPanel {
             return runs;
         }
 
-        private static void applyEditorTextHints(Graphics2D g2) {
-            FontsUtil.applyTextRenderingHints(g2);
+        private void applyEditorTextHints(Graphics2D g2) {
+            if (antiAliasingEnabled) {
+                FontsUtil.applyTextRenderingHints(g2);
+            } else {
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+            }
             // RSyntaxTextArea 默认关闭小数字宽，保持预览与真实编辑器字距一致
             g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
         }

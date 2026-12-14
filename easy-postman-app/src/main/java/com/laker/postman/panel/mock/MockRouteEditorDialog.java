@@ -256,7 +256,6 @@ final class MockRouteEditorDialog extends JDialog {
         editor.setAutoIndentEnabled(true);
         editor.setBracketMatchingEnabled(true);
         editor.setMarkOccurrences(true);
-        editor.setAntiAliasingEnabled(true);
         editor.setTabSize(4);
         EditorThemeUtil.loadTheme(editor);
         EditorThemeUtil.installViewportClippedTokenPainter(editor);

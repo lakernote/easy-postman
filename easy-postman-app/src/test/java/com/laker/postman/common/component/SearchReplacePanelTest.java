@@ -3,8 +3,8 @@ package com.laker.postman.common.component;
 import com.laker.postman.test.AbstractSwingUiTest;
 import com.laker.postman.util.UiI18n;
 import com.laker.postman.util.UiMessageKeys;
-import org.fife.ui.rsyntaxtextarea.DocumentRange;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rtextarea.DocumentRange;
 import org.testng.annotations.Test;
 
 import javax.swing.*;

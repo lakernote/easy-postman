@@ -256,7 +256,6 @@ public class KafkaConsumerPanel extends JPanel {
         detailArea.setEditable(false);
         detailArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JSON);
         detailArea.setCodeFoldingEnabled(true);
-        detailArea.setAntiAliasingEnabled(true);
         detailArea.setLineWrap(false);
         detailArea.setHighlightCurrentLine(true);
         EditorThemeUtil.loadTheme(detailArea);

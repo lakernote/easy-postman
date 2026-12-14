@@ -2123,7 +2123,6 @@ public class CapturePanel extends JPanel {
         area.setEditable(false);
         area.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
         area.setCodeFoldingEnabled(true);
-        area.setAntiAliasingEnabled(true);
         area.setHighlightCurrentLine(true);
         area.setLineWrap(true);
         area.setWrapStyleWord(false);

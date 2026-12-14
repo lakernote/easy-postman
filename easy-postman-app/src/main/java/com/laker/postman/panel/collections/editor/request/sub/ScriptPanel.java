@@ -17,6 +17,7 @@ import com.laker.postman.util.I18nUtil;
 import com.laker.postman.util.MessageKeys;
 import lombok.extern.slf4j.Slf4j;
 import org.fife.ui.autocomplete.AutoCompletion;
+import org.fife.ui.autocomplete.DescWindowVisibility;
 import org.fife.ui.rsyntaxtextarea.AbstractTokenMakerFactory;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.TokenMakerFactory;
@@ -212,7 +213,6 @@ public class ScriptPanel extends JPanel {
         area.setMarkOccurrences(false);             // 脚本编辑器不标记相同标识符
 
         // 显示设置
-        area.setAntiAliasingEnabled(true);          // 抗锯齿，文字更清晰
         area.setPaintTabLines(true);                // 显示缩进参考线
         area.setTabSize(4);                         // Tab = 4 个空格
 
@@ -391,7 +391,7 @@ public class ScriptPanel extends JPanel {
         ac.setAutoActivationEnabled(true);
         ac.setAutoActivationDelay(200);
         ac.setAutoCompleteSingleChoices(false);
-        ac.setShowDescWindow(true);
+        ac.setDescWindowVisibility(DescWindowVisibility.ALWAYS);
         ac.setParameterAssistanceEnabled(false);
         ac.install(area);
         return ac;

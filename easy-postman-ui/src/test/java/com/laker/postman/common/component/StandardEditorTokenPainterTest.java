@@ -19,6 +19,7 @@ import java.awt.*;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.BufferedImageOp;
@@ -66,6 +67,71 @@ public class StandardEditorTokenPainterTest {
 
         assertTrue(nextX > 0f);
         assertEquals(graphics.drawCharsCalls, 1);
+    }
+
+    @Test
+    public void nativePainterShouldKeepLegacyProtectedSignatureForCompiledSubclasses() throws Exception {
+        java.lang.reflect.Method method =
+                StandardEditorTokenPainter.class.getDeclaredMethod("nativePainter", RSyntaxTextArea.class);
+        int modifiers = method.getModifiers();
+        assertTrue(java.lang.reflect.Modifier.isProtected(modifiers));
+        assertTrue(java.lang.reflect.Modifier.isFinal(modifiers));
+        assertEquals(method.getReturnType(), org.fife.ui.rsyntaxtextarea.TokenPainter.class);
+
+        RSyntaxTextArea host = new RSyntaxTextArea();
+        RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
+        StandardEditorTokenPainter legacySubclass = new StandardEditorTokenPainter() {
+            @Override
+            public float paint(Token token, Graphics2D g, float x, float y, RSyntaxTextArea h, TabExpander e) {
+                return nativePainter(h).paint(token, g, x, y, h, e);
+            }
+        };
+
+        assertTrue(legacySubclass.paint(token("abc"), graphics, 0f, 20f, host, fixedTabExpander()) > 0f);
+        assertEquals(graphics.drawCharsCalls, 1);
+    }
+
+    @Test
+    public void shouldForceTextAntialiasingOffWhenEditorAntialiasingDisabled() {
+        RSyntaxTextArea host = new RSyntaxTextArea();
+        host.setAntiAliasingEnabled(false);
+        RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
+        // Simulates smoothing inherited from ancestor painting; text would follow it under TEXT_ANTIALIAS_DEFAULT
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        new StandardEditorTokenPainter()
+                .paint(token("abc"), graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
+
+        assertEquals(graphics.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING),
+                RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+    }
+
+    @Test
+    public void viewportChunkedPaintingShouldForceTextAntialiasingOffWhenDisabled() {
+        RSyntaxTextArea host = new RSyntaxTextArea();
+        host.setAntiAliasingEnabled(false);
+        RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        new ViewportClippedTokenPainter()
+                .paint(token("a".repeat(2_048)), graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
+
+        assertEquals(graphics.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING),
+                RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+    }
+
+    @Test
+    public void shouldNotOverrideTextAntialiasingWhenEditorAntialiasingEnabled() {
+        RSyntaxTextArea host = new RSyntaxTextArea();
+        host.setAntiAliasingEnabled(true);
+        RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
+        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+        new StandardEditorTokenPainter()
+                .paint(token("abc"), graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
+
+        assertEquals(graphics.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING),
+                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
     }
 
     @Test
@@ -128,17 +194,17 @@ public class StandardEditorTokenPainterTest {
 
     @Test
     public void viewportChunksShouldNotSplitEmojiSurrogatePairs() {
-        RSyntaxTextArea host = new RSyntaxTextArea();
+        TokenRecordingTextArea host = new TokenRecordingTextArea();
         Token token = token("a".repeat(255) + "😀" + "b".repeat(300));
         RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
 
         new ViewportClippedTokenPainter()
                 .paint(token, graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
 
-        assertTrue(graphics.drawCharsCalls > 1);
-        assertFalse(graphics.splitSurrogatePairAtDraw,
-                "Viewport chunk boundaries must keep an emoji surrogate pair in the same draw call");
-        assertTrue(graphics.longestDrawCharsLength <= 256);
+        assertTrue(host.paintedTokens.size() > 1);
+        assertTrue(host.paintedTokens.stream().noneMatch(StandardEditorTokenPainterTest::splitsSurrogatePair),
+                "Viewport chunk boundaries must keep an emoji surrogate pair in the same slice");
+        assertTrue(host.paintedTokens.stream().allMatch(text -> text.length() <= 256));
     }
 
     @Test
@@ -382,7 +448,7 @@ public class StandardEditorTokenPainterTest {
     public void shouldKeepEmojiZwjSequenceInOneFallbackFontRun() {
         Font primaryFont = new FormattingAwareAsciiFont(Font.MONOSPACED, Font.PLAIN, 13);
         Font fallbackFont = new AllGlyphFont(Font.SERIF, Font.PLAIN, 13);
-        RSyntaxTextArea host = new FallbackAwareRSyntaxTextArea();
+        TokenRecordingTextArea host = new TokenRecordingTextArea();
         host.setFont(primaryFont);
         host.putClientProperty(EditorFontProperties.FALLBACK_FONT_CLIENT_PROPERTY, fallbackFont);
         String emojiSequence = "\uD83D\uDC68\uFE0F\u200D\uD83D\uDC69";
@@ -392,9 +458,11 @@ public class StandardEditorTokenPainterTest {
         new StandardEditorTokenPainter()
                 .paint(token, graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
 
-        assertEquals(graphics.textsAtDraw, List.of("A" + emojiSequence + "B"),
+        assertEquals(host.paintedTokens, List.of("A" + emojiSequence + "B"),
+                "The whole token should be painted as one run");
+        assertEquals(graphics.drawCharsCalls, 1,
                 "The whole token should be painted with the resolved fallback font in one native draw");
-        assertEquals(graphics.fontsAtDraw, List.of(fallbackFont));
+        assertEquals(graphics.fontsAtDraw.get(0).getFamily(), fallbackFont.getFamily());
     }
 
     @Test
@@ -454,7 +522,7 @@ public class StandardEditorTokenPainterTest {
 
     @Test
     public void viewportChunksShouldNotSplitEmojiZwjSequences() {
-        RSyntaxTextArea host = new RSyntaxTextArea();
+        TokenRecordingTextArea host = new TokenRecordingTextArea();
         String emojiSequence = "\uD83D\uDC68\uFE0F\u200D\uD83D\uDC69";
         Token token = token("a".repeat(253) + emojiSequence + "b".repeat(300));
         RecordingGraphics2D graphics = graphicsWithClip(0, 0, 5_000, 40);
@@ -462,7 +530,7 @@ public class StandardEditorTokenPainterTest {
         new ViewportClippedTokenPainter()
                 .paint(token, graphics, 0f, 20f, host, fixedTabExpander(), 0f, true);
 
-        assertTrue(graphics.textsAtDraw.stream().anyMatch(text -> text.contains(emojiSequence)),
+        assertTrue(host.paintedTokens.stream().anyMatch(text -> text.contains(emojiSequence)),
                 "Viewport chunk boundaries must keep an entire ZWJ emoji sequence together");
     }
 
@@ -583,15 +651,33 @@ public class StandardEditorTokenPainterTest {
         }
     }
 
+    private static boolean splitsSurrogatePair(String text) {
+        return !text.isEmpty() && (Character.isLowSurrogate(text.charAt(0))
+                || Character.isHighSurrogate(text.charAt(text.length() - 1)));
+    }
+
+    /**
+     * Records the text of every token handed to a native/fallback painter. RSyntaxTextArea 4.x draws
+     * complex text (emoji, ZWJ sequences) through TextLayout, whose glyph vectors do not expose the source
+     * text, so slice boundaries are asserted at the token level instead of the Graphics level.
+     */
+    private static final class TokenRecordingTextArea extends FallbackAwareRSyntaxTextArea {
+        private final List<String> paintedTokens = new ArrayList<>();
+
+        @Override
+        public Color getForegroundForToken(Token token) {
+            paintedTokens.add(token.getLexeme());
+            return super.getForegroundForToken(token);
+        }
+    }
+
     private static class RecordingGraphics2D extends Graphics2D {
         private final Graphics2D delegate;
         private int drawCharsCalls;
         private int leftMostClipAtDraw = Integer.MAX_VALUE;
         private int longestDrawCharsLength;
         private int drawLineCalls;
-        private boolean splitSurrogatePairAtDraw;
         private final List<Font> fontsAtDraw = new ArrayList<>();
-        private final List<String> textsAtDraw = new ArrayList<>();
 
         private RecordingGraphics2D(Graphics2D delegate) {
             this.delegate = delegate;
@@ -599,23 +685,29 @@ public class StandardEditorTokenPainterTest {
 
         @Override
         public void drawChars(char[] data, int offset, int length, int x, int y) {
+            recordText(length, delegate.getFont());
+            delegate.drawChars(data, offset, length, x, y);
+        }
+
+        /**
+         * RSyntaxTextArea 3.x 通过 drawChars 绘制文本；4.x 改为 drawString(String, float, float)，
+         * 超长或复杂文本走 TextLayout（最终调用 drawGlyphVector），因此统一在此记录一次“原生文本绘制”。
+         */
+        private void recordText(int length, Font font) {
             drawCharsCalls++;
             longestDrawCharsLength = Math.max(longestDrawCharsLength, length);
-            if (length > 0) {
-                splitSurrogatePairAtDraw |= Character.isLowSurrogate(data[offset])
-                        || Character.isHighSurrogate(data[offset + length - 1]);
-            }
-            fontsAtDraw.add(delegate.getFont());
-            textsAtDraw.add(new String(data, offset, length));
+            fontsAtDraw.add(font);
             Rectangle clip = delegate.getClipBounds();
             if (clip != null) {
                 leftMostClipAtDraw = Math.min(leftMostClipAtDraw, clip.x);
             }
-            delegate.drawChars(data, offset, length, x, y);
         }
 
         @Override
         public void draw(Shape s) {
+            if (s instanceof Line2D) {
+                drawLineCalls++;
+            }
             delegate.draw(s);
         }
 
@@ -646,6 +738,7 @@ public class StandardEditorTokenPainterTest {
 
         @Override
         public void drawString(String str, float x, float y) {
+            recordText(str.length(), delegate.getFont());
             delegate.drawString(str, x, y);
         }
 
@@ -661,6 +754,8 @@ public class StandardEditorTokenPainterTest {
 
         @Override
         public void drawGlyphVector(GlyphVector g, float x, float y) {
+            // TextLayout 绘制时拿不到源文本，只记录字形数量与字体
+            recordText(g.getNumGlyphs(), g.getFont());
             delegate.drawGlyphVector(g, x, y);
         }
 

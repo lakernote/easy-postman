@@ -2,6 +2,7 @@ package com.laker.postman.util;
 
 import com.laker.postman.common.constants.ConfigPathConstants;
 import com.laker.postman.service.setting.SettingManager;
+import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.testng.annotations.Test;
 
 import java.awt.Font;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Properties;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
@@ -61,6 +63,34 @@ public class EditorFontManagerTest {
 
             assertNotNull(fallbackFont);
             assertEquals(fallbackFont.getSize(), 15);
+        } finally {
+            props.clear();
+            props.putAll(backup);
+            restoreConfig(configPath, configExisted, originalConfig);
+        }
+    }
+
+    @Test
+    public void configuredEditorFontShouldApplyAntiAliasingSetting() throws Exception {
+        Properties props = getSettingsProperties();
+        Properties backup = new Properties();
+        backup.putAll(props);
+        Path configPath = Path.of(ConfigPathConstants.EASY_POSTMAN_SETTINGS);
+        boolean configExisted = Files.exists(configPath);
+        String originalConfig = configExisted ? Files.readString(configPath) : null;
+
+        try {
+            props.clear();
+            RSyntaxTextArea area = new RSyntaxTextArea();
+            assertTrue(area.getAntiAliasingEnabled(), "RSyntaxTextArea enables anti-aliasing by default");
+
+            SettingManager.setEditorAntiAliasingEnabled(false);
+            EditorFontManager.applyConfiguredEditorFont(area);
+            assertFalse(area.getAntiAliasingEnabled());
+
+            SettingManager.setEditorAntiAliasingEnabled(true);
+            EditorFontManager.applyConfiguredEditorFont(area);
+            assertTrue(area.getAntiAliasingEnabled());
         } finally {
             props.clear();
             props.putAll(backup);

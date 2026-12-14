@@ -119,7 +119,6 @@ final class RequestCodeSnippetPanel extends JPanel {
         RSyntaxTextArea editor = new FallbackAwareRSyntaxTextArea(12, 36);
         editor.setEditable(false);
         editor.setCodeFoldingEnabled(true);
-        editor.setAntiAliasingEnabled(true);
         editor.setPaintTabLines(true);
         editor.setHighlightCurrentLine(false);
         editor.setLineWrap(false);

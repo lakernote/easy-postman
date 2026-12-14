@@ -2268,6 +2268,8 @@ public final class MessageKeys {
     public static final String SETTINGS_EDITOR_FONT_FALLBACK_NAME_TOOLTIP = "settings.editor.font_fallback_name.tooltip";
     public static final String SETTINGS_EDITOR_FONT_SIZE = "settings.editor.font_size";
     public static final String SETTINGS_EDITOR_FONT_SIZE_TOOLTIP = "settings.editor.font_size.tooltip";
+    public static final String SETTINGS_EDITOR_ANTI_ALIASING = "settings.editor.anti_aliasing";
+    public static final String SETTINGS_EDITOR_ANTI_ALIASING_TOOLTIP = "settings.editor.anti_aliasing.tooltip";
     public static final String SETTINGS_EDITOR_FONT_DEFAULT_RESOLVED = "settings.editor.font.default_resolved";
     public static final String SETTINGS_EDITOR_FONT_FALLBACK_AUTO_RESOLVED = "settings.editor.font.fallback_auto_resolved";
     public static final String SETTINGS_EDITOR_FONT_PREVIEW = "settings.editor.font.preview";

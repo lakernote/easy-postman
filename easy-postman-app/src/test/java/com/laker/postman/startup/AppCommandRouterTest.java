@@ -5,6 +5,8 @@ import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.OptionalInt;
 
 import static org.testng.Assert.assertFalse;
@@ -117,6 +119,43 @@ public class AppCommandRouterTest {
         assertTrue(exitCode.isPresent());
         assertEquals(exitCode.getAsInt(), 0);
         assertTrue(stdout.toString().contains("mcp serve [workspace-directory]"));
+    }
+
+    @Test(description = "GUI startup must not create any CLI command (e.g. the performance master creates an HttpClient)")
+    public void guiStartupShouldNotCreateCliCommands() {
+        List<String> created = new ArrayList<>();
+        AppCommandRouter router = new AppCommandRouter(List.of(
+                route("performance", created),
+                route("collection", created)));
+
+        OptionalInt exitCode = router.route(new String[0],
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream()));
+
+        assertFalse(exitCode.isPresent());
+        assertTrue(created.isEmpty(), "Created commands: " + created);
+    }
+
+    @Test(description = "Only the CLI command matching the arguments is created")
+    public void shouldCreateOnlyTheMatchingCliCommand() {
+        List<String> created = new ArrayList<>();
+        AppCommandRouter router = new AppCommandRouter(List.of(
+                route("performance", created),
+                route("collection", created)));
+
+        OptionalInt exitCode = router.route(new String[]{"collection", "run"},
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream()));
+
+        assertEquals(exitCode.getAsInt(), 7);
+        assertEquals(created, List.of("collection"));
+    }
+
+    private static AppCommandRouter.CliRoute route(String name, List<String> created) {
+        return new AppCommandRouter.CliRoute(args -> args.length > 0 && name.equals(args[0]), () -> {
+            created.add(name);
+            return (args, out, err) -> 7;
+        });
     }
 
     @Test

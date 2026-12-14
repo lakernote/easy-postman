@@ -38,6 +38,37 @@ public class ScriptSnippetManagerTest {
         assertTrue(provider.isAutoActivateOkay(textArea));
     }
 
+    @Test(description = "Built-in and plugin completions stay sorted after bulk loading (lookups use binary search)")
+    public void completionsShouldBeSortedAfterBulkLoading() {
+        PluginRuntime.getRegistry().registerScriptCompletionContributor(sink -> {
+            sink.basic("aaa.pluginFirst", "Plugin completion sorted to the front");
+            sink.basic("zzz.pluginLast", "Plugin completion sorted to the back");
+        });
+        DefaultCompletionProvider provider =
+                (DefaultCompletionProvider) ScriptSnippetManager.createCompletionProvider();
+
+        List<Completion> all = provider.getCompletions(new JTextArea(""));
+
+        assertTrue(all.size() > 500);
+        for (int i = 1; i < all.size(); i++) {
+            assertTrue(all.get(i - 1).compareTo(all.get(i)) <= 0,
+                    "Unsorted at " + i + ": " + all.get(i - 1) + " > " + all.get(i));
+        }
+        assertNotNull(findCompletion(provider, "aaa.pluginFirst"));
+        assertNotNull(findCompletion(provider, "zzz.pluginLast"));
+    }
+
+    @Test(description = "Completions added after creation keep the list sorted")
+    public void completionAddedAfterCreationShouldKeepOrder() {
+        DefaultCompletionProvider provider =
+                (DefaultCompletionProvider) ScriptSnippetManager.createCompletionProvider();
+
+        provider.addCompletion(new BasicCompletion(provider, "aaa.lateAddition", "Late addition"));
+
+        assertNotNull(findCompletion(provider, "aaa.lateAddition"));
+        assertNotNull(findCompletion(provider, "pm.environment.get"));
+    }
+
     @Test(description = "光标在开头时不应触发自动补全")
     public void testAutoActivateReturnsFalseAtDocumentStart() {
         DefaultCompletionProvider provider =

@@ -2,6 +2,7 @@ package com.laker.postman.performance.runtime;
 
 import com.laker.postman.http.runtime.okhttp.HttpClientRuntimeConfig;
 import com.laker.postman.model.Environment;
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.model.Variable;
 import com.laker.postman.performance.core.model.PerformanceStatsCollector;
 import com.laker.postman.performance.core.model.PerformanceStatsSnapshot;
@@ -358,6 +359,18 @@ public class PerformanceRunPlanExecutor {
         environment.setName(safeSource.getName());
         environment.setActive(true);
         environment.setVariableList(toVariables(safeSource.getVariables()));
+        if (safeSource.getProxySettings() != null) {
+            EnvironmentProxySettings proxy = new EnvironmentProxySettings();
+            proxy.setEnabled(safeSource.getProxySettings().getEnabled());
+            proxy.setMode(safeSource.getProxySettings().getMode());
+            proxy.setType(safeSource.getProxySettings().getType());
+            proxy.setHost(safeSource.getProxySettings().getHost());
+            proxy.setPort(safeSource.getProxySettings().getPort());
+            proxy.setUsername(safeSource.getProxySettings().getUsername());
+            proxy.setPassword(safeSource.getProxySettings().getPassword());
+            proxy.setSslVerificationDisabled(safeSource.getProxySettings().isSslVerificationDisabled());
+            environment.setProxySettings(proxy);
+        }
         return environment;
     }
 

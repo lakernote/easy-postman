@@ -54,7 +54,8 @@ public class PerformanceRunPlan {
         return new PerformanceRunEnvironment(
                 environment.getId(),
                 environment.getName(),
-                enabledVariables(environment.getVariables())
+                enabledVariables(environment.getVariables()),
+                environment.getProxySettings()
         );
     }
 

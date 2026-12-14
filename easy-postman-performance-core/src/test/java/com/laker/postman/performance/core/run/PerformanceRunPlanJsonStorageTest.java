@@ -16,6 +16,7 @@ import java.util.List;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 public class PerformanceRunPlanJsonStorageTest {
@@ -28,7 +29,17 @@ public class PerformanceRunPlanJsonStorageTest {
                 .environment(new PerformanceRunEnvironment(
                         "env-dev",
                         "Dev",
-                        List.of(new PerformanceRunVariable(true, "baseUrl", "https://example.test"))
+                        List.of(new PerformanceRunVariable(true, "baseUrl", "https://example.test")),
+                        new PerformanceRunProxySettings(
+                                true,
+                                "MANUAL",
+                                "SOCKS",
+                                "proxy.example.test",
+                                "1080",
+                                "proxy-user",
+                                "proxy-password",
+                                true
+                        )
                 ))
                 .globals(new PerformanceRunVariableSet(
                         List.of(new PerformanceRunVariable(true, "token", "abc123"))
@@ -67,6 +78,13 @@ public class PerformanceRunPlanJsonStorageTest {
         assertEquals(loaded.getGeneratedBy(), "EasyPostman Test");
         assertEquals(loaded.getEnvironment().getName(), "Dev");
         assertEquals(loaded.getEnvironment().getVariables().get(0).getKey(), "baseUrl");
+        assertTrue(loaded.getEnvironment().getProxySettings().getEnabled());
+        assertEquals(loaded.getEnvironment().getProxySettings().getType(), "SOCKS");
+        assertEquals(loaded.getEnvironment().getProxySettings().getHost(), "proxy.example.test");
+        assertEquals(loaded.getEnvironment().getProxySettings().getPort(), "1080");
+        assertEquals(loaded.getEnvironment().getProxySettings().getUsername(), "proxy-user");
+        assertEquals(loaded.getEnvironment().getProxySettings().getPassword(), "proxy-password");
+        assertTrue(loaded.getEnvironment().getProxySettings().isSslVerificationDisabled());
         assertEquals(loaded.getGlobals().getVariables().get(0).getValue(), "abc123");
         assertFalse(loaded.getSettings().isEfficientMode());
         assertEquals(loaded.getSettings().getResponseBodyPreviewLimitKb(), 256);
@@ -75,6 +93,7 @@ public class PerformanceRunPlanJsonStorageTest {
         assertEquals(loaded.getSettings().getHttpMaxRequests(), 123);
         assertEquals(loaded.getSettings().getHttpMaxRequestsPerHost(), 45);
         assertEquals(loaded.getAssets().size(), 2);
+        assertNull(PerformanceRunEnvironment.empty().getProxySettings());
 
         PerformanceCorePlanNode loadedGroup = loaded.getTestPlan().getRoot().getChildren().get(0);
         CsvDataSetData loadedCsv = loadedGroup.getChildren().get(0).getCsvDataSetData();

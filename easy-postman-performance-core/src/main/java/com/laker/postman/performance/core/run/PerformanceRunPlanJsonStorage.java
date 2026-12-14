@@ -77,6 +77,23 @@ public class PerformanceRunPlanJsonStorage {
         json.put("id", safeEnvironment.getId());
         json.put("name", safeEnvironment.getName());
         json.put("variables", variablesToList(safeEnvironment.getVariables()));
+        json.put("proxySettings", proxySettingsToMap(safeEnvironment.getProxySettings()));
+        return json;
+    }
+
+    private Map<String, Object> proxySettingsToMap(PerformanceRunProxySettings proxySettings) {
+        if (proxySettings == null) {
+            return null;
+        }
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("enabled", proxySettings.getEnabled());
+        json.put("mode", proxySettings.getMode());
+        json.put("type", proxySettings.getType());
+        json.put("host", proxySettings.getHost());
+        json.put("port", proxySettings.getPort());
+        json.put("username", proxySettings.getUsername());
+        json.put("password", proxySettings.getPassword());
+        json.put("sslVerificationDisabled", proxySettings.isSslVerificationDisabled());
         return json;
     }
 
@@ -143,7 +160,27 @@ public class PerformanceRunPlanJsonStorage {
         return new PerformanceRunEnvironment(
                 stringValue(json, "id", null),
                 stringValue(json, "name", null),
-                readVariables(listValue(json.get("variables")))
+                readVariables(listValue(json.get("variables"))),
+                readProxySettings(objectMap(json.get("proxySettings")))
+        );
+    }
+
+    @SuppressWarnings("unchecked")
+    private PerformanceRunProxySettings readProxySettings(Map<String, Object> json) {
+        if (json == null || json.isEmpty()) {
+            return null;
+        }
+        Object enabledValue = json.get("enabled");
+        Boolean enabled = enabledValue instanceof Boolean value ? value : null;
+        return new PerformanceRunProxySettings(
+                enabled,
+                stringValue(json, "mode", null),
+                stringValue(json, "type", null),
+                stringValue(json, "host", null),
+                stringValue(json, "port", null),
+                stringValue(json, "username", null),
+                stringValue(json, "password", null),
+                booleanValue(json, "sslVerificationDisabled", false)
         );
     }
 

@@ -1,10 +1,12 @@
 package com.laker.postman.performance.plan;
 
 import com.laker.postman.model.Environment;
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.model.Variable;
 import com.laker.postman.performance.core.plan.PerformanceCorePlanDocument;
 import com.laker.postman.performance.core.run.PerformanceRunEnvironment;
 import com.laker.postman.performance.core.run.PerformanceRunPlan;
+import com.laker.postman.performance.core.run.PerformanceRunProxySettings;
 import com.laker.postman.performance.core.run.PerformanceRunPlanAssetScanner;
 import com.laker.postman.performance.core.run.PerformanceRunSettings;
 import com.laker.postman.performance.core.run.PerformanceRunVariable;
@@ -52,7 +54,24 @@ public class PerformanceRunPlanFactory {
         return new PerformanceRunEnvironment(
                 environment.getId(),
                 environment.getName(),
-                toRunVariables(environment.getVariableList())
+                toRunVariables(environment.getVariableList()),
+                toRunProxySettings(environment.getProxySettings())
+        );
+    }
+
+    private PerformanceRunProxySettings toRunProxySettings(EnvironmentProxySettings source) {
+        if (source == null) {
+            return null;
+        }
+        return new PerformanceRunProxySettings(
+                source.getEnabled(),
+                source.getMode(),
+                source.getType(),
+                source.getHost(),
+                source.getPort(),
+                source.getUsername(),
+                source.getPassword(),
+                source.isSslVerificationDisabled()
         );
     }
 

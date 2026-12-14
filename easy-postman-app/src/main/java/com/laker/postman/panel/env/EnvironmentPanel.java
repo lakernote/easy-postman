@@ -931,7 +931,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
         if (selectedItem != null) {
             loadVariables(selectedItem.getEnvironment());
         } else {
-            variablesTablePanel.clear();
+            loadVariables(null);
         }
     }
 

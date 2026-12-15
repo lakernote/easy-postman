@@ -23,7 +23,11 @@ import java.net.UnknownHostException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -86,11 +90,24 @@ public class UpdateDownloader {
     public CompletableFuture<File> downloadAsync(String downloadUrl,
                                                  Supplier<String> fallbackUrlSupplier,
                                                  DownloadProgressCallback callback) {
+        return downloadAsync(downloadUrl, null, fallbackUrlSupplier, callback);
+    }
+
+    /**
+     * Same as {@link #downloadAsync(String, Supplier, DownloadProgressCallback)}, and rejects any file, from the
+     * primary or the fallback URL, whose SHA-256 is not {@code expectedSha256}.
+     *
+     * @param expectedSha256 lowercase hex SHA-256 of the installer, or {@code null} to skip the check
+     */
+    public CompletableFuture<File> downloadAsync(String downloadUrl,
+                                                 String expectedSha256,
+                                                 Supplier<String> fallbackUrlSupplier,
+                                                 DownloadProgressCallback callback) {
         Objects.requireNonNull(downloadUrl, "downloadUrl");
         Objects.requireNonNull(fallbackUrlSupplier, "fallbackUrlSupplier");
         Objects.requireNonNull(callback, "callback");
 
-        Task task = new Task(callback);
+        Task task = new Task(callback, expectedSha256);
         if (!activeTask.compareAndSet(null, task)) {
             throw new DownloadInProgressException();
         }
@@ -220,8 +237,10 @@ public class UpdateDownloader {
             log.info("Starting download: {} bytes from {}", total, downloadUrl);
 
             partFile = createPartFile(fileNameOf(url));
+            MessageDigest digest = task.expectedSha256 == null ? null : sha256();
             long downloaded;
-            try (InputStream input = connection.getInputStream();
+            try (InputStream input = digest == null ? connection.getInputStream()
+                    : new DigestInputStream(connection.getInputStream(), digest);
                  OutputStream output = openOutput(partFile)) {
                 downloaded = copy(task, input, output, total);
             }
@@ -230,6 +249,12 @@ public class UpdateDownloader {
             }
             if (total > 0 && downloaded != total) {
                 throw new EOFException("Incomplete download: expected " + total + " bytes but received " + downloaded);
+            }
+            if (digest != null) {
+                String actual = HexFormat.of().formatHex(digest.digest());
+                if (!actual.equalsIgnoreCase(task.expectedSha256)) {
+                    throw new ChecksumMismatchException(task.expectedSha256, actual);
+                }
             }
 
             Path installer = completePartFile(partFile);
@@ -304,6 +329,14 @@ public class UpdateDownloader {
         return sanitized.isBlank() ? "update.bin" : sanitized;
     }
 
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
+    }
+
     private static boolean isRetryable(IOException ex) {
         if (ex instanceof HttpStatusException statusException) {
             int status = statusException.statusCode;
@@ -340,6 +373,9 @@ public class UpdateDownloader {
         if (cause instanceof HttpStatusException statusException
                 && statusException.statusCode == HttpURLConnection.HTTP_NOT_FOUND) {
             return I18nUtil.getMessage(MessageKeys.ERROR_INVALID_DOWNLOAD_LINK);
+        }
+        if (cause instanceof ChecksumMismatchException) {
+            return I18nUtil.getMessage(MessageKeys.UPDATE_CHECKSUM_MISMATCH);
         }
         if (cause instanceof SocketTimeoutException) {
             return I18nUtil.getMessage(MessageKeys.ERROR_NETWORK_TIMEOUT);
@@ -419,13 +455,15 @@ public class UpdateDownloader {
      */
     private final class Task {
         private final DownloadProgressCallback callback;
+        private final String expectedSha256;
         private final CompletableFuture<File> future = new CompletableFuture<>();
         private volatile HttpURLConnection connection;
         private volatile boolean cancelled;
         private boolean finished;
 
-        private Task(DownloadProgressCallback callback) {
+        private Task(DownloadProgressCallback callback, String expectedSha256) {
             this.callback = callback;
+            this.expectedSha256 = expectedSha256;
         }
 
         private void cancel() {
@@ -493,6 +531,15 @@ public class UpdateDownloader {
     /**
      * Local disk failure; retrying or switching sources cannot help.
      */
+    /**
+     * The downloaded file is not the published installer. Not retried on the same URL.
+     */
+    private static final class ChecksumMismatchException extends IOException {
+        private ChecksumMismatchException(String expected, String actual) {
+            super("SHA-256 mismatch: expected " + expected + " but downloaded " + actual);
+        }
+    }
+
     private static final class LocalFileException extends IOException {
         private LocalFileException(IOException cause) {
             super(cause.getMessage(), cause);

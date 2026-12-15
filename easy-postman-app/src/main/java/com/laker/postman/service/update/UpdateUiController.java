@@ -8,6 +8,7 @@ import com.laker.postman.panel.update.AutoUpdateNotification;
 import com.laker.postman.panel.update.ModernProgressDialog;
 import com.laker.postman.panel.update.ModernUpdateDialog;
 import com.laker.postman.panel.update.NoAssetDialog;
+import com.laker.postman.platform.update.asset.AssetFinder;
 import com.laker.postman.platform.update.asset.FallbackDownloadUrlResolver;
 import com.laker.postman.platform.update.asset.PlatformDownloadUrlResolver;
 import com.laker.postman.platform.update.source.UpdateSource;
@@ -207,9 +208,13 @@ public class UpdateUiController {
         // 2. 先在后台线程启动下载
         String primarySourceName = updateInfo.getReleaseInfo() == null ? null
                 : updateInfo.getReleaseInfo().getStr(UpdateSource.SOURCE_METADATA_KEY);
+        JSONArray assets = updateInfo.getReleaseInfo() == null ? null
+                : updateInfo.getReleaseInfo().getJSONArray("assets");
+        String expectedSha256 = new AssetFinder().findSha256(assets, downloadUrl);
         try {
             downloader.downloadAsync(
                     downloadUrl,
+                    expectedSha256,
                     () -> fallbackDownloadUrlResolver.resolve(updateInfo.getLatestVersion(), primarySourceName),
                     new UpdateDownloader.DownloadProgressCallback() {
                         @Override

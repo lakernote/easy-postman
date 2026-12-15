@@ -1275,9 +1275,9 @@ public class ModuleArchitectureBoundaryTest {
                 root.resolve("docs/ARCHITECTURE_MODULES_zh.md"),
                 root.resolve("docs/PLUGINS_zh.md"),
                 root.resolve("docs/PLUGIN_RUNTIME_ARCHITECTURE_zh.md"),
-                root.resolve(".codex/skills/module-architecture-boundaries/SKILL.md"),
-                root.resolve(".codex/skills/fontsutil-font-usage/SKILL.md"),
-                root.resolve(".codex/skills/swing-flatlaf-miglayout-principles/SKILL.md")
+                root.resolve(".agents/skills/module-architecture-boundaries/SKILL.md"),
+                root.resolve(".agents/skills/fontsutil-font-usage/SKILL.md"),
+                root.resolve(".agents/skills/swing-flatlaf-miglayout-principles/SKILL.md")
         );
 
         for (Path file : files) {

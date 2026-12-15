@@ -243,13 +243,23 @@ Platform update code must not import app `SettingManager`; use `UpdateSettingsPr
 
 ### Available skills
 
-- swing-flatlaf-miglayout-principles: Use when modifying EasyPostman Swing forms, tool-window panels, or FlatLaf/MigLayout layouts, especially when refactors introduce clipped focus rings, dense spacing, border conflicts, rounded-card corner leaks, or inconsistent form structure. (file: .codex/skills/swing-flatlaf-miglayout-principles/SKILL.md)
-- swing-intellij-dialog-style: Use when modifying EasyPostman Swing dialogs, popups, wizards, or modal flows to better match IntelliJ IDEA or FlatLaf settings-style visual hierarchy, especially when read-only panels, editable inputs, steps, scroll panes, footers, or action choices are visually unclear. (file: .codex/skills/swing-intellij-dialog-style/SKILL.md)
-- fontsutil-font-usage: Use when modifying EasyPostman Swing UI fonts, especially when dialogs, labels, tables, tabs, or renderers look too large or too small, or when a change must follow the user's configured UI font size. Prefer FontsUtil.getDefaultFontWithOffset(...). (file: .codex/skills/fontsutil-font-usage/SKILL.md)
-- swing-ui-test-headless-guard: Use when adding or updating EasyPostman Swing/TestNG UI tests that may run in headless CI. Reuse `AbstractSwingUiTest` instead of duplicating headless or no-display skip logic. (file: .codex/skills/swing-ui-test-headless-guard/SKILL.md)
-- module-architecture-boundaries: Use when adding/refactoring modules, shared code, plugin contracts, UI utilities, i18n, settings, theme/font handling, or deciding where a class belongs. (file: .codex/skills/module-architecture-boundaries/SKILL.md)
+Skills live in `.agents/skills/<name>/SKILL.md`, read natively by Codex, GitHub Copilot, Cursor, Gemini CLI and OpenCode. For Claude Code's skill picker, see the [optional setup](.github/CONTRIBUTING.md#claude-code-setup).
+
+- [clarify-requirements](.agents/skills/clarify-requirements/SKILL.md) for clarifying a feature, user journey, or design decision.
+- [tdd](.agents/skills/tdd/SKILL.md) for test-first features and regression tests at a public seam.
+- [diagnosing-bugs](.agents/skills/diagnosing-bugs/SKILL.md) for reproducing and isolating defects, failing tests, or regressions.
+- [blast-radius](.agents/skills/blast-radius/SKILL.md) for what a change could break beyond its diff: built plugins, saved files, CLI/MCP contracts.
+- [code-review](.agents/skills/code-review/SKILL.md) for reviewing a branch or PR against repository standards and its spec.
+- [create-verification-skill](.agents/skills/create-verification-skill/SKILL.md) for building a reusable check of real Swing, CLI, or runtime behavior.
+- [correct-repeated-mistakes](.agents/skills/correct-repeated-mistakes/SKILL.md) for turning a repeated correction into a guard test or structural fix.
+- [maintaining-agent-skills](.agents/skills/maintaining-agent-skills/SKILL.md) for editing these skills or reflecting on a session.
+- [swing-flatlaf-miglayout-principles](.agents/skills/swing-flatlaf-miglayout-principles/SKILL.md) for form layout, focus rings, localized widths, and tool-window chrome.
+- [swing-intellij-dialog-style](.agents/skills/swing-intellij-dialog-style/SKILL.md) for dialog, popup, and wizard surfaces and actions.
+- [fontsutil-font-usage](.agents/skills/fontsutil-font-usage/SKILL.md) for Swing typography that follows the configured base size.
+- [swing-ui-test-headless-guard](.agents/skills/swing-ui-test-headless-guard/SKILL.md) for display-dependent Swing/TestNG tests.
+- [module-architecture-boundaries](.agents/skills/module-architecture-boundaries/SKILL.md) for module ownership, dependency direction, resource ownership, and plugin compatibility.
 
 ### How to use skills
 
 - If the request names a skill or clearly matches the description above, read the skill and follow it.
-- Keep the skill body concise and use it only for repo-specific knowledge that is hard to infer from the code alone.
+- When adding or changing a skill, follow [maintaining-agent-skills](.agents/skills/maintaining-agent-skills/SKILL.md); `AgentSkillsConventionsTest` keeps this list and the skill folders in sync.

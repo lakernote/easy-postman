@@ -358,3 +358,28 @@ mvn clean compile exec:java -Dexec.mainClass="com.laker.postman.App"
 ### 🙏 Acknowledgments
 
 Thanks to all developers who have contributed to EasyPostman!
+
+## Claude Code setup
+
+Project skills live in `.agents/skills`. For Claude Code's skill picker and slash commands, create an optional local `.claude/skills` link once per checkout. Run the commands from the repository root. Git ignores the link.
+
+On macOS or Linux, create a symbolic link.
+
+```sh
+mkdir -p .claude
+if [ ! -e .claude/skills ] && [ ! -L .claude/skills ]; then
+    ln -s ../.agents/skills .claude/skills
+fi
+```
+
+On Windows, create a directory junction in PowerShell.
+
+```powershell
+$bridge = '.claude/skills'
+New-Item -ItemType Directory -Path '.claude' -Force | Out-Null
+if (-not (Test-Path -LiteralPath $bridge)) {
+    New-Item -ItemType Junction -Path $bridge -Target (Resolve-Path -LiteralPath '.agents/skills').Path | Out-Null
+}
+```
+
+Open a new Claude Code session and use `/skills` to confirm discovery. Copilot and Cursor can also scan both skill directories. Skill pickers may show both locations, depending on the client and version. Set up the link only in checkouts where you use Claude Code. Copilot CLI uses the `.agents/skills` entry when the same skill name appears in these two directories. [Copilot CLI skill locations](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#skill-locations)

@@ -2,11 +2,17 @@ package com.laker.postman.http.runtime.app;
 
 import com.laker.postman.certificate.TrustedCertificateEntry;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.service.setting.SettingManager;
 
 import java.util.List;
 
+/**
+ * Exposes global app settings to the HTTP runtime. Environment proxy overrides are not applied here;
+ * the API request chain carries them on each {@code PreparedRequest} instead.
+ */
 public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
+
     @Override
     public int getMaxBodySize() {
         return SettingManager.getMaxBodySize();
@@ -54,7 +60,7 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
 
     @Override
     public int getProxyPort() {
-        return parseRuntimeProxyPort(SettingManager.getProxyPortText());
+        return ProxyConfig.parsePort(SettingManager.getProxyPortText());
     }
 
     @Override
@@ -73,6 +79,11 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
     }
 
     @Override
+    public ProxyConfig readProxyConfig() {
+        return SettingManager.getProxyConfig();
+    }
+
+    @Override
     public boolean isCustomTrustMaterialEnabled() {
         return SettingManager.isCustomTrustMaterialEnabled();
     }
@@ -80,17 +91,5 @@ public class AppHttpRuntimeSettingsAdapter implements HttpRuntimeSettings {
     @Override
     public List<TrustedCertificateEntry> getCustomTrustMaterialEntries() {
         return SettingManager.getCustomTrustMaterialEntries();
-    }
-
-    private int parseRuntimeProxyPort(String value) {
-        if (value == null || value.isBlank()) {
-            return 0;
-        }
-        try {
-            int port = Integer.parseInt(value.trim());
-            return port > 0 && port <= 65535 ? port : 0;
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 }

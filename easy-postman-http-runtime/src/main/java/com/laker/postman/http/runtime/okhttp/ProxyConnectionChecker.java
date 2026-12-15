@@ -2,6 +2,7 @@ package com.laker.postman.http.runtime.okhttp;
 
 import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.error.NetworkErrorMessageResolver;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
@@ -41,7 +42,9 @@ public final class ProxyConnectionChecker {
      */
     public static Result check(HttpRuntimeSettings settings, String target, int timeoutMs) {
         String url = normalizeTarget(target);
-        return HttpRuntimeSettingsProvider.callWithThreadOverride(settings, () -> execute(url, timeoutMs));
+        ProxyConfig proxy = ProxyConfig.capture(settings);
+        // The override only supplies unsaved non-proxy values (SSL); the proxy is passed explicitly.
+        return HttpRuntimeSettingsProvider.callWithThreadOverride(settings, () -> execute(url, timeoutMs, proxy));
     }
 
     static String normalizeTarget(String target) {
@@ -52,18 +55,17 @@ public final class ProxyConnectionChecker {
         return value.contains("://") ? value : "https://" + value;
     }
 
-    private static Result execute(String url, int timeoutMs) {
+    private static Result execute(String url, int timeoutMs, ProxyConfig proxy) {
         long start = System.nanoTime();
         OkHttpClient client = null;
         OkHttpClientManager.ProxyInspection route = new OkHttpClientManager.ProxyInspection(false, null);
         try {
-            route = OkHttpClientManager.inspectEffectiveProxyForUrl(url);
-            client = OkHttpClientManager.createDedicatedClientForUrl(url, true, timeoutMs, timeoutMs, timeoutMs, null)
+            route = OkHttpClientManager.inspectEffectiveProxyForUrl(url, proxy);
+            client = OkHttpClientManager.createDedicatedClientForUrl(url, true, timeoutMs, timeoutMs, timeoutMs, null, proxy)
                     .newBuilder()
                     .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                     .build();
             Request request = new Request.Builder().url(url).get().build();
-            // Synchronous execution keeps proxy/SOCKS authentication on this thread, where the override is visible.
             try (Response response = client.newCall(request).execute()) {
                 Status status = response.code() == HTTP_PROXY_AUTH_REQUIRED ? Status.PROXY_AUTH_FAILED : Status.SUCCESS;
                 return new Result(status, response.code(), route, response.message(), elapsedMs(start));

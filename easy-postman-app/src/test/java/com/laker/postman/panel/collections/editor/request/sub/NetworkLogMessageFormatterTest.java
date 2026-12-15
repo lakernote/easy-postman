@@ -52,7 +52,7 @@ public class NetworkLogMessageFormatterTest {
                         + "clientProxy=DIRECT, directHttpSocketFactoryJvmSocksBypass=true, "
                         + "manualProxyConfig=NOT_USED");
 
-        assertEquals(formatted, "客户端代理：直连 · 请求策略：使用默认值");
+        assertEquals(formatted, "客户端代理：直连 · 请求策略：跟随环境");
     }
 
     @Test
@@ -98,7 +98,7 @@ public class NetworkLogMessageFormatterTest {
                 "requestPolicy=DEFAULT, appProxyEnabled=false, appProxyMode=MANUAL, "
                         + "clientProxy=DIRECT, directHttpSocketFactoryJvmSocksBypass=false, "
                         + "manualProxyConfig=NOT_USED"),
-                "客户端代理：直连 · 请求策略：使用默认值\n底层 Socket 未绕过 JVM SOCKS 设置");
+                "客户端代理：直连 · 请求策略：跟随环境\n底层 Socket 未绕过 JVM SOCKS 设置");
     }
 
     @Test
@@ -206,7 +206,7 @@ public class NetworkLogMessageFormatterTest {
                         "requestPolicy=DEFAULT, appProxyEnabled=false, appProxyMode=MANUAL, "
                                 + "clientProxy=DIRECT, directHttpSocketFactoryJvmSocksBypass=true, "
                                 + "manualProxyConfig=NOT_USED"),
-                "Client proxy: direct · Request policy: Use Default");
+                "Client proxy: direct · Request policy: Follow Environment");
         assertEquals(NetworkLogMessageFormatter.format(NetworkLogEventStage.REQUEST_COMPLETE,
                         "Status: 200\nRedirects: 1\nTotal: 457ms"),
                 "Status: 200\nRedirects: 1\nTotal: 457ms");

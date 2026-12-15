@@ -52,7 +52,8 @@ public class PerformanceRunPlanFactory {
         return new PerformanceRunEnvironment(
                 environment.getId(),
                 environment.getName(),
-                toRunVariables(environment.getVariableList())
+                toRunVariables(environment.getVariableList()),
+                environment.getProxy()
         );
     }
 

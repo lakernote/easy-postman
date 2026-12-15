@@ -1,5 +1,6 @@
 package com.laker.postman.http.runtime.transport;
 
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.model.PreparedRequest;
 import com.laker.postman.http.runtime.okhttp.HttpClientRuntimeConfig;
 import com.laker.postman.http.runtime.okhttp.OkHttpClientManager;
@@ -53,6 +54,7 @@ public final class ScopedHttpBaseClientProvider implements HttpBaseClientProvide
         }
         String baseUri = extractBaseUri(request.url);
         boolean followRedirects = request.followRedirects;
+        ProxyConfig proxy = HttpClientResolver.proxyConfigOf(request);
         SSLConfigurationUtil.SSLVerificationMode sslMode = HttpClientResolver.DEFAULT.resolveSslVerificationMode(request);
         HttpClientRuntimeConfig config = resolveConfig();
         HttpRequestProxyPolicy proxyPolicy = HttpRequestProxyPolicy.normalize(request.proxyPolicy);
@@ -61,8 +63,9 @@ public final class ScopedHttpBaseClientProvider implements HttpBaseClientProvide
                 followRedirects,
                 sslMode,
                 config,
-                OkHttpClientManager.runtimeSettingsCacheKey(baseUri, proxyPolicy),
-                proxyPolicy
+                OkHttpClientManager.runtimeSettingsCacheKey(baseUri, proxyPolicy, proxy),
+                proxyPolicy,
+                proxy
         );
         if (customCookieJar != null) {
             return baseClients.computeIfAbsent(key, this::createCustomCookieClient);
@@ -96,7 +99,8 @@ public final class ScopedHttpBaseClientProvider implements HttpBaseClientProvide
                 key.sslMode,
                 key.config,
                 customCookieJar,
-                key.proxyPolicy
+                key.proxyPolicy,
+                key.proxy
         );
     }
 
@@ -114,7 +118,8 @@ public final class ScopedHttpBaseClientProvider implements HttpBaseClientProvide
                 key.sslMode,
                 key.config,
                 CookieJar.NO_COOKIES,
-                key.proxyPolicy
+                key.proxyPolicy,
+                key.proxy
         );
     }
 
@@ -150,7 +155,8 @@ public final class ScopedHttpBaseClientProvider implements HttpBaseClientProvide
                              SSLConfigurationUtil.SSLVerificationMode sslMode,
                              HttpClientRuntimeConfig config,
                              String runtimeSettingsCacheKey,
-                             HttpRequestProxyPolicy proxyPolicy) {
+                             HttpRequestProxyPolicy proxyPolicy,
+                             ProxyConfig proxy) {
     }
 
     private record ScopedClientKey(ClientKey clientKey, String cookieScope) {

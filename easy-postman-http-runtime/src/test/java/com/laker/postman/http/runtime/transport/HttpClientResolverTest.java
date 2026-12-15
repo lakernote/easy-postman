@@ -2,6 +2,7 @@ package com.laker.postman.http.runtime.transport;
 
 import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.error.ProxyConfigurationException;
 import com.laker.postman.http.runtime.model.HttpCaptureProfile;
 import com.laker.postman.http.runtime.model.HttpCaptureProfiles;
 import com.laker.postman.http.runtime.model.PreparedRequest;
@@ -30,6 +31,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 public class HttpClientResolverTest {
 
@@ -394,7 +396,7 @@ public class HttpClientResolverTest {
     }
 
     @Test
-    public void requestUseProxyPolicyShouldForceDirectClientWhenManualProxyIsIncomplete() {
+    public void requestUseProxyPolicyShouldFailWhenManualProxyIsIncomplete() {
         ProxySelector originalSelector = ProxySelector.getDefault();
 
         try {
@@ -402,9 +404,9 @@ public class HttpClientResolverTest {
             HttpRuntimeSettingsProvider.set(manualProxySettings(false, ""));
             PreparedRequest request = requestWithProxyPolicy(HttpRequestProxyPolicy.USE_PROXY);
 
-            OkHttpClient client = new HttpClientResolver().resolveDefaultBaseClient(request);
-
-            assertEquals(client.proxy(), Proxy.NO_PROXY);
+            // Never fall back to the system proxy or a direct connection when a proxy was explicitly required.
+            expectThrows(ProxyConfigurationException.class,
+                    () -> new HttpClientResolver().resolveDefaultBaseClient(request));
         } finally {
             ProxySelector.setDefault(originalSelector);
             HttpRuntimeSettingsProvider.reset();
@@ -413,7 +415,7 @@ public class HttpClientResolverTest {
     }
 
     @Test
-    public void requestUseProxyPolicyShouldForceDirectClientWhenManualProxyPortIsInvalid() {
+    public void requestUseProxyPolicyShouldFailWhenManualProxyPortIsInvalid() {
         ProxySelector originalSelector = ProxySelector.getDefault();
 
         try {
@@ -421,9 +423,9 @@ public class HttpClientResolverTest {
             HttpRuntimeSettingsProvider.set(manualProxySettings(false, "127.0.0.1", -1));
             PreparedRequest request = requestWithProxyPolicy(HttpRequestProxyPolicy.USE_PROXY);
 
-            OkHttpClient client = new HttpClientResolver().resolveDefaultBaseClient(request);
-
-            assertEquals(client.proxy(), Proxy.NO_PROXY);
+            // Never fall back to the system proxy or a direct connection when a proxy was explicitly required.
+            expectThrows(ProxyConfigurationException.class,
+                    () -> new HttpClientResolver().resolveDefaultBaseClient(request));
         } finally {
             ProxySelector.setDefault(originalSelector);
             HttpRuntimeSettingsProvider.reset();
@@ -432,7 +434,7 @@ public class HttpClientResolverTest {
     }
 
     @Test
-    public void proxyConfigurationFailureShouldForceDirectClientThroughDefaultResolver() {
+    public void unreadableProxySettingsShouldOnlyAllowDirectFallbackForDefaultPolicy() {
         ProxySelector originalSelector = ProxySelector.getDefault();
 
         try {
@@ -459,10 +461,11 @@ public class HttpClientResolverTest {
                 }
             });
 
-            PreparedRequest request = requestWithProxyPolicy(HttpRequestProxyPolicy.USE_PROXY);
-            OkHttpClient client = new HttpClientResolver().resolveDefaultBaseClient(request);
-
-            assertEquals(client.proxy(), Proxy.NO_PROXY);
+            HttpClientResolver resolver = new HttpClientResolver();
+            PreparedRequest defaultRequest = requestWithProxyPolicy(HttpRequestProxyPolicy.DEFAULT);
+            assertEquals(resolver.resolveDefaultBaseClient(defaultRequest).proxy(), Proxy.NO_PROXY);
+            PreparedRequest forcedRequest = requestWithProxyPolicy(HttpRequestProxyPolicy.USE_PROXY);
+            expectThrows(ProxyConfigurationException.class, () -> resolver.resolveDefaultBaseClient(forcedRequest));
         } finally {
             ProxySelector.setDefault(originalSelector);
             HttpRuntimeSettingsProvider.reset();

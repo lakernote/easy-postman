@@ -21,7 +21,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.net.Authenticator;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -727,10 +726,8 @@ public class OkHttpClientManagerTest {
         return (Properties) propsField.get(null);
     }
 
-    private static String getProxyConfigKey(String baseUri) throws Exception {
-        Method method = OkHttpClientManager.class.getDeclaredMethod("getProxyConfigKey", String.class);
-        method.setAccessible(true);
-        return (String) method.invoke(null, baseUri);
+    private static String getProxyConfigKey(String baseUri) {
+        return OkHttpClientManager.runtimeSettingsCacheKey(baseUri);
     }
 
     @SuppressWarnings("unchecked")

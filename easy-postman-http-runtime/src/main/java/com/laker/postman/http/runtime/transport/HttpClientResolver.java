@@ -1,8 +1,8 @@
 package com.laker.postman.http.runtime.transport;
 
 import com.laker.postman.http.runtime.config.HttpRequestRuntimeSettingsResolver;
-import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.model.HttpCapturePolicy;
 import com.laker.postman.http.runtime.model.HttpCaptureProfiles;
 import com.laker.postman.http.runtime.model.HttpExchangeKind;
@@ -42,13 +42,37 @@ public final class HttpClientResolver {
     OkHttpClient resolveClient(PreparedRequest request,
                                HttpBaseClientProvider baseClientProvider,
                                HttpExchangeKind exchangeKind) {
+        // The base client, SSL mode, and diagnostics all use the proxy pinned on the request,
+        // so every redirect hop stays on the proxy chosen when the request was prepared.
+        ProxyConfig proxy = pinProxyConfig(request);
         OkHttpClient baseClient = baseClientProvider == null
                 ? resolveDefaultBaseClient(request)
                 : baseClientProvider.getBaseClient(request);
-        return buildDynamicClient(baseClient, request, request.requestTimeoutMs, exchangeKind);
+        return buildDynamicClient(baseClient, request, request.requestTimeoutMs, exchangeKind, proxy);
+    }
+
+    /**
+     * Pins the current global proxy on a request whose caller set none, so later redirect hops reuse it.
+     */
+    static ProxyConfig pinProxyConfig(PreparedRequest request) {
+        ProxyConfig proxy = PreparedRequest.proxyConfigOf(request);
+        if (proxy == null) {
+            proxy = ProxyConfig.current();
+            PreparedRequest.setProxyConfig(request, proxy);
+        }
+        return proxy;
+    }
+
+    /**
+     * Returns the request's pinned proxy, or a fresh capture of the current global proxy without pinning it.
+     */
+    static ProxyConfig proxyConfigOf(PreparedRequest request) {
+        ProxyConfig proxy = PreparedRequest.proxyConfigOf(request);
+        return proxy != null ? proxy : ProxyConfig.current();
     }
 
     OkHttpClient resolveDefaultBaseClient(PreparedRequest request) {
+        ProxyConfig proxy = proxyConfigOf(request);
         String baseUri = extractBaseUri(request.url);
         boolean isolateSslConfiguration = shouldIsolateConnectionPool(request);
         return isolateSslConfiguration
@@ -56,9 +80,10 @@ public final class HttpClientResolver {
                         baseUri,
                         request.followRedirects,
                         resolveSslVerificationMode(request),
-                        request.proxyPolicy
+                        request.proxyPolicy,
+                        proxy
                 )
-                : OkHttpClientManager.getClient(baseUri, request.followRedirects, request.proxyPolicy);
+                : OkHttpClientManager.getClient(baseUri, request.followRedirects, request.proxyPolicy, proxy);
     }
 
     boolean shouldIsolateConnectionPool(PreparedRequest preparedRequest) {
@@ -79,7 +104,8 @@ public final class HttpClientResolver {
             return false;
         }
 
-        return resolveSslVerificationMode(preparedRequest) != resolveGlobalSslVerificationMode(preparedRequest.url);
+        return resolveSslVerificationMode(preparedRequest)
+                != resolveGlobalSslVerificationMode(preparedRequest.url, proxyConfigOf(preparedRequest));
     }
 
     SSLConfigurationUtil.SSLVerificationMode resolveSslVerificationMode(PreparedRequest preparedRequest) {
@@ -87,8 +113,8 @@ public final class HttpClientResolver {
             return resolveGlobalSslVerificationMode();
         }
 
-        boolean proxySslDisabled = HttpRequestRuntimeSettingsResolver
-                .isProxySslVerificationForcedDisabled(preparedRequest.url, preparedRequest.proxyPolicy);
+        boolean proxySslDisabled = HttpRequestRuntimeSettingsResolver.isProxySslVerificationForcedDisabled(
+                preparedRequest.url, preparedRequest.proxyPolicy, proxyConfigOf(preparedRequest));
         return (!preparedRequest.sslVerificationEnabled || proxySslDisabled)
                 ? SSLConfigurationUtil.SSLVerificationMode.LENIENT
                 : SSLConfigurationUtil.SSLVerificationMode.STRICT;
@@ -104,7 +130,8 @@ public final class HttpClientResolver {
     private OkHttpClient buildDynamicClient(OkHttpClient baseClient,
                                             PreparedRequest preparedRequest,
                                             int timeoutMs,
-                                            HttpExchangeKind exchangeKind) {
+                                            HttpExchangeKind exchangeKind,
+                                            ProxyConfig proxy) {
         OkHttpClient.Builder builder = baseClient.newBuilder();
         HttpCapturePolicy capturePolicy = HttpCaptureProfiles.resolve(preparedRequest);
         boolean needEventListener = capturePolicy.collectMetrics()
@@ -137,17 +164,20 @@ public final class HttpClientResolver {
         }
         OkHttpClient client = builder.build();
         if (capturePolicy.emitNetworkLog()) {
-            publishProxyConfiguration(preparedRequest, client);
+            publishProxyConfiguration(preparedRequest, client, proxy);
         }
         return client;
     }
 
-    private void publishProxyConfiguration(PreparedRequest request, OkHttpClient client) {
+    private void publishProxyConfiguration(PreparedRequest request, OkHttpClient client, ProxyConfig proxy) {
+        if (proxy.unavailable()) {
+            NetworkLogSupport.append(request, NetworkLogEventStage.PROXY_SELECT, "proxy diagnostics unavailable");
+            return;
+        }
         try {
-            HttpRuntimeSettings settings = HttpRuntimeSettingsProvider.get();
             HttpRequestProxyPolicy policy = HttpRequestProxyPolicy.normalize(request.proxyPolicy);
-            boolean appProxyEnabled = settings.isProxyEnabled();
-            boolean systemProxyMode = settings.isSystemProxyMode();
+            boolean appProxyEnabled = proxy.enabled();
+            boolean systemProxyMode = proxy.systemMode();
             String message = "requestPolicy=" + policy
                     + ", appProxyEnabled=" + appProxyEnabled
                     + ", appProxyMode=" + (systemProxyMode ? "SYSTEM" : "MANUAL")
@@ -155,7 +185,7 @@ public final class HttpClientResolver {
                     + ", directHttpSocketFactoryJvmSocksBypass="
                     + OkHttpClientManager.bypassesJvmSocketProxySelector(client)
                     + ", manualProxyConfig=" + describeManualProxyConfig(
-                    settings, policy, appProxyEnabled, systemProxyMode);
+                    proxy, policy, appProxyEnabled, systemProxyMode);
             NetworkLogSupport.append(request, NetworkLogEventStage.PROXY_SELECT, message);
         } catch (RuntimeException ignored) {
             NetworkLogSupport.append(request, NetworkLogEventStage.PROXY_SELECT, "proxy diagnostics unavailable");
@@ -176,7 +206,7 @@ public final class HttpClientResolver {
         return proxy.type().toString();
     }
 
-    private String describeManualProxyConfig(HttpRuntimeSettings settings,
+    private String describeManualProxyConfig(ProxyConfig proxy,
                                              HttpRequestProxyPolicy policy,
                                              boolean appProxyEnabled,
                                              boolean systemProxyMode) {
@@ -184,14 +214,14 @@ public final class HttpClientResolver {
                 || (policy != HttpRequestProxyPolicy.USE_PROXY && !appProxyEnabled)) {
             return "NOT_USED";
         }
-        String host = settings.getProxyHost();
-        if (host == null || host.isBlank()) {
+        String host = proxy.host();
+        if (host.isBlank()) {
             return "MISSING_HOST";
         }
         if (!SafeSocketAddressFormatter.isSafeHost(host.trim())) {
             return "INVALID_HOST";
         }
-        int port = settings.getProxyPort();
+        int port = proxy.port();
         return port > 0 && port <= 65535 ? "FIELDS_PRESENT" : "INVALID_PORT";
     }
 
@@ -239,13 +269,14 @@ public final class HttpClientResolver {
     }
 
     private SSLConfigurationUtil.SSLVerificationMode resolveGlobalSslVerificationMode() {
-        return resolveGlobalSslVerificationMode(null);
+        return resolveGlobalSslVerificationMode(null, null);
     }
 
-    private SSLConfigurationUtil.SSLVerificationMode resolveGlobalSslVerificationMode(String url) {
+    private SSLConfigurationUtil.SSLVerificationMode resolveGlobalSslVerificationMode(String url, ProxyConfig proxy) {
         boolean proxySslDisabled = false;
         if (url != null && !url.isBlank()) {
-            proxySslDisabled = HttpRequestRuntimeSettingsResolver.isProxySslVerificationForcedDisabled(url);
+            proxySslDisabled = HttpRequestRuntimeSettingsResolver.isProxySslVerificationForcedDisabled(
+                    url, HttpRequestProxyPolicy.DEFAULT, proxy == null ? ProxyConfig.current() : proxy);
         }
         return (HttpRuntimeSettingsProvider.get().isRequestSslVerificationDisabled() || proxySslDisabled)
                 ? SSLConfigurationUtil.SSLVerificationMode.LENIENT

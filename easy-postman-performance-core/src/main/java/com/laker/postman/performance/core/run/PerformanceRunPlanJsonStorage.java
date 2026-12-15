@@ -1,5 +1,6 @@
 package com.laker.postman.performance.core.run;
 
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.performance.core.plan.PerformanceCorePlanDocument;
 import com.laker.postman.performance.core.plan.PerformanceCorePlanJsonStorage;
 import com.laker.postman.util.JsonUtil;
@@ -77,6 +78,21 @@ public class PerformanceRunPlanJsonStorage {
         json.put("id", safeEnvironment.getId());
         json.put("name", safeEnvironment.getName());
         json.put("variables", variablesToList(safeEnvironment.getVariables()));
+        if (safeEnvironment.getProxy() != null) {
+            json.put("proxy", proxyToMap(safeEnvironment.getProxy()));
+        }
+        return json;
+    }
+
+    private Map<String, Object> proxyToMap(EnvironmentProxySettings proxy) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("mode", EnvironmentProxySettings.normalizeMode(proxy.getMode()));
+        json.put("type", EnvironmentProxySettings.normalizeType(proxy.getType()));
+        json.put("host", proxy.getHost());
+        json.put("port", proxy.getPort());
+        json.put("username", proxy.getUsername());
+        json.put("password", proxy.getPassword());
+        json.put("sslVerificationDisabled", proxy.isSslVerificationDisabled());
         return json;
     }
 
@@ -143,8 +159,24 @@ public class PerformanceRunPlanJsonStorage {
         return new PerformanceRunEnvironment(
                 stringValue(json, "id", null),
                 stringValue(json, "name", null),
-                readVariables(listValue(json.get("variables")))
+                readVariables(listValue(json.get("variables"))),
+                readProxy(objectMap(json.get("proxy")))
         );
+    }
+
+    private EnvironmentProxySettings readProxy(Map<String, Object> json) {
+        if (json == null || json.isEmpty()) {
+            return null;
+        }
+        EnvironmentProxySettings proxy = new EnvironmentProxySettings();
+        proxy.setMode(EnvironmentProxySettings.normalizeMode(stringValue(json, "mode", null)));
+        proxy.setType(EnvironmentProxySettings.normalizeType(stringValue(json, "type", null)));
+        proxy.setHost(stringValue(json, "host", ""));
+        proxy.setPort(stringValue(json, "port", ""));
+        proxy.setUsername(stringValue(json, "username", ""));
+        proxy.setPassword(stringValue(json, "password", ""));
+        proxy.setSslVerificationDisabled(booleanValue(json, "sslVerificationDisabled", false));
+        return proxy;
     }
 
     private PerformanceRunSettings readSettings(Map<String, Object> json) {

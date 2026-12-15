@@ -34,6 +34,29 @@ public class HttpRuntimeSettingsProvider {
         }
     }
 
+    /**
+     * Checked-exception variant of {@link #callWithThreadOverride(HttpRuntimeSettings, Supplier)}.
+     */
+    public static <T, E extends Exception> T callWithThreadOverrideChecked(HttpRuntimeSettings overrideSettings,
+                                                                          SettingsCallable<T, E> action) throws E {
+        HttpRuntimeSettings previous = THREAD_OVERRIDE.get();
+        THREAD_OVERRIDE.set(overrideSettings);
+        try {
+            return action.call();
+        } finally {
+            if (previous == null) {
+                THREAD_OVERRIDE.remove();
+            } else {
+                THREAD_OVERRIDE.set(previous);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    public interface SettingsCallable<T, E extends Exception> {
+        T call() throws E;
+    }
+
     public static void set(HttpRuntimeSettings newSettings) {
         settings = newSettings == null ? DEFAULT_SETTINGS : newSettings;
     }

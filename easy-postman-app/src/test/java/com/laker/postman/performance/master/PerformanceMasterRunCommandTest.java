@@ -296,7 +296,7 @@ public class PerformanceMasterRunCommandTest {
         Path planPath = tempDir.resolve("plan.json");
         new PerformanceRunPlanJsonStorage().save(planPath, emptyPlan());
         RecordingWorkerHttpClient workerClient = new RecordingWorkerHttpClient();
-        workerClient.workerProtocolVersion = "legacy";
+        workerClient.workerProtocolVersion = "2026.06.02";
 
         try {
             new PerformanceMasterRunExecutor(
@@ -312,7 +312,7 @@ public class PerformanceMasterRunCommandTest {
         } catch (IllegalStateException ex) {
             assertTrue(ex.getMessage().contains("127.0.0.1:19090"), ex.getMessage());
             assertTrue(ex.getMessage().contains(PerformanceWorkerProtocol.CURRENT_VERSION), ex.getMessage());
-            assertTrue(ex.getMessage().contains("legacy"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("2026.06.02"), ex.getMessage());
         }
 
         assertEquals(workerClient.healthRequests.get(), 1);

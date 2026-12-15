@@ -66,6 +66,17 @@ public interface HttpRuntimeSettings {
         return false;
     }
 
+    /**
+     * Describes a proxy configuration that must fail proxied requests instead of silently connecting directly.
+     */
+    default String getProxyConfigurationError() {
+        return null;
+    }
+
+    default ProxyConfig readProxyConfig() {
+        return ProxyConfig.capture(this);
+    }
+
     default boolean isCustomTrustMaterialEnabled() {
         return false;
     }

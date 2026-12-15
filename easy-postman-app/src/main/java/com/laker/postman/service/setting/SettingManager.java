@@ -2,6 +2,7 @@ package com.laker.postman.service.setting;
 
 import com.laker.postman.common.constants.ConfigPathConstants;
 import com.laker.postman.certificate.TrustedCertificateEntry;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.okhttp.OkHttpClientManager;
 import com.laker.postman.model.NotificationPosition;
 import com.laker.postman.platform.update.model.UpdateCheckFrequency;
@@ -657,6 +658,37 @@ public class SettingManager {
     }
 
     // ===== 网络代理设置 =====
+
+    public static ProxyConfig getProxyConfig() {
+        synchronized (SETTINGS_IO_LOCK) {
+            return ProxyConfig.builder()
+                    .enabled(isProxyEnabled())
+                    .systemMode(isSystemProxyMode())
+                    .type(getProxyType())
+                    .host(getProxyHost())
+                    .port(ProxyConfig.parsePort(getProxyPortText()))
+                    .username(getProxyUsername())
+                    .password(getProxyPassword())
+                    .sslVerificationDisabled(isProxySslVerificationDisabled())
+                    .build();
+        }
+    }
+
+    public static void saveProxySettings(ProxyConfig config) {
+        updateAndSaveProperties(settings -> {
+            AppSettingKeys.PROXY_ENABLED.write(settings, config.enabled());
+            AppSettingKeys.PROXY_MODE.write(settings, config.systemMode() ? PROXY_MODE_SYSTEM : PROXY_MODE_MANUAL);
+            if (config.enabled() && !config.systemMode()) {
+                AppSettingKeys.PROXY_TYPE.write(settings, config.type());
+                AppSettingKeys.PROXY_HOST.write(settings, config.host());
+                AppSettingKeys.PROXY_PORT.write(settings, config.port());
+            }
+            AppSettingKeys.PROXY_USERNAME.write(settings, config.username());
+            AppSettingKeys.PROXY_PASSWORD.write(settings, config.password());
+            AppSettingKeys.PROXY_SSL_VERIFICATION_DISABLED.write(settings, config.sslVerificationDisabled());
+        });
+        OkHttpClientManager.clearClientCache();
+    }
 
     /**
      * 是否启用网络代理

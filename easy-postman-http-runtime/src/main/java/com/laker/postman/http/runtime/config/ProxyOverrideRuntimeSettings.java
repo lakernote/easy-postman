@@ -18,8 +18,27 @@ public record ProxyOverrideRuntimeSettings(
         int proxyPort,
         String proxyUsername,
         String proxyPassword,
-        boolean proxySslVerificationDisabled
+        boolean proxySslVerificationDisabled,
+        String proxyConfigurationError
 ) implements HttpRuntimeSettings {
+
+    /**
+     * Copies every proxy value of {@code source} on top of {@code base}.
+     */
+    public static ProxyOverrideRuntimeSettings copyProxy(HttpRuntimeSettings source, HttpRuntimeSettings base) {
+        return new ProxyOverrideRuntimeSettings(
+                base,
+                source.isProxyEnabled(),
+                source.getProxyMode(),
+                source.getProxyType(),
+                source.getProxyHost(),
+                source.getProxyPort(),
+                source.getProxyUsername(),
+                source.getProxyPassword(),
+                source.isProxySslVerificationDisabled(),
+                source.getProxyConfigurationError()
+        );
+    }
 
     private HttpRuntimeSettings delegate() {
         return base == null ? new HttpRuntimeSettings() {
@@ -99,6 +118,11 @@ public record ProxyOverrideRuntimeSettings(
     @Override
     public boolean isProxySslVerificationDisabled() {
         return proxySslVerificationDisabled;
+    }
+
+    @Override
+    public String getProxyConfigurationError() {
+        return proxyConfigurationError;
     }
 
     @Override

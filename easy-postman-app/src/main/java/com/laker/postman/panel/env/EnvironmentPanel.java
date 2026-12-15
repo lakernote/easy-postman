@@ -6,6 +6,7 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.json.JSONUtil;
+import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.util.SystemFileChooser;
 import com.laker.postman.common.UiSingletonPanel;
 import com.laker.postman.common.UiSingletonFactory;
@@ -24,6 +25,7 @@ import com.laker.postman.common.component.list.EnvironmentListCellRenderer;
 import com.laker.postman.common.component.table.EasyVariableTablePanel;
 import com.laker.postman.common.constants.ModernColors;
 import com.laker.postman.model.Environment;
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.environment.EnvironmentItem;
 import com.laker.postman.model.Variable;
 import com.laker.postman.model.Workspace;
@@ -71,6 +73,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
     private boolean isLoadingData = false; // 用于控制是否正在加载数据，防止自动保存
     private SearchTextField tableSearchField; // 表格搜索框
     private JPanel toolbarPanel; // 表格工具栏面板
+    private JButton environmentProxyButton;
 
     @Override
     protected void initUI() {
@@ -165,7 +168,15 @@ public class EnvironmentPanel extends UiSingletonPanel {
             }
         });
 
-        toolbarPanel = ToolWindowActionToolbar.right(bulkEditButton, saveButton, tableSearchField);
+        environmentProxyButton = new JButton();
+        environmentProxyButton.getAccessibleContext().setAccessibleName(
+                I18nUtil.getMessage(MessageKeys.ENV_PROXY_DIALOG_TITLE));
+        environmentProxyButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        environmentProxyButton.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        environmentProxyButton.addActionListener(e -> showEnvironmentProxyDialog());
+        updateEnvironmentProxyButton();
+
+        toolbarPanel = ToolWindowActionToolbar.right(environmentProxyButton, bulkEditButton, saveButton, tableSearchField);
 
         return toolbarPanel;
     }
@@ -579,6 +590,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
             currentEnvironment = env;
             variablesTablePanel.clear();
 
+            updateEnvironmentProxyButton();
             if (env != null) {
                 variablesTablePanel.setVariableList(env.getVariableList());
                 originalVariablesSnapshot = JSONUtil.toJsonStr(env.getVariableList()); // 用rows做快照，保证同步
@@ -590,6 +602,32 @@ public class EnvironmentPanel extends UiSingletonPanel {
             // 使用 finally 确保标志位一定会被清除，即使发生异常
             isLoadingData = false;
         }
+    }
+
+    private void showEnvironmentProxyDialog() {
+        if (currentEnvironment == null) {
+            return;
+        }
+        if (EnvironmentProxyDialog.showDialog(this, currentEnvironment)) {
+            EnvironmentService.saveEnvironment(currentEnvironment);
+            updateEnvironmentProxyButton();
+        }
+    }
+
+    private void updateEnvironmentProxyButton() {
+        if (environmentProxyButton == null) {
+            return;
+        }
+        String mode = currentEnvironment == null
+                ? EnvironmentProxySettings.MODE_INHERIT
+                : EnvironmentProxySettings.resolveMode(currentEnvironment.getProxy());
+        boolean overridden = !EnvironmentProxySettings.MODE_INHERIT.equals(mode);
+        environmentProxyButton.setIcon(overridden
+                ? IconUtil.createPrimary("icons/globe.svg", IconUtil.SIZE_MEDIUM, IconUtil.SIZE_MEDIUM)
+                : IconUtil.createThemed("icons/globe.svg", IconUtil.SIZE_MEDIUM, IconUtil.SIZE_MEDIUM));
+        environmentProxyButton.setToolTipText(I18nUtil.getMessage(
+                MessageKeys.ENV_PROXY_BUTTON_TOOLTIP, EnvironmentProxyDialog.modeLabel(mode)));
+        environmentProxyButton.setEnabled(currentEnvironment != null);
     }
 
     /**
@@ -869,6 +907,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
             for (String key : env.getVariables().keySet()) {
                 copy.addVariable(key, env.getVariable(key));
             }
+            copy.setProxy(env.getProxy() == null ? null : env.getProxy().copy());
             EnvironmentService.saveEnvironment(copy);
             EnvironmentItem copyItem = new EnvironmentItem(copy);
             environmentListModel.addElement(copyItem);
@@ -915,7 +954,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
         if (selectedItem != null) {
             loadVariables(selectedItem.getEnvironment());
         } else {
-            variablesTablePanel.clear();
+            loadVariables(null);
         }
     }
 
@@ -1022,6 +1061,7 @@ public class EnvironmentPanel extends UiSingletonPanel {
         for (String key : environment.getVariables().keySet()) {
             copiedEnvironment.addVariable(key, environment.getVariable(key));
         }
+        copiedEnvironment.setProxy(environment.getProxy() == null ? null : environment.getProxy().copy());
 
         // 2. 获取目标工作区的环境文件路径
         String targetEnvPath = SystemUtil.getEnvPathForWorkspace(targetWorkspace);

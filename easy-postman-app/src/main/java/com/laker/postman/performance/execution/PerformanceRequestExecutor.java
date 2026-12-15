@@ -1,6 +1,7 @@
 package com.laker.postman.performance.execution;
 
 import com.laker.postman.performance.core.model.PerformanceProtocol;
+import com.laker.postman.http.runtime.error.ProxyConfigurationException;
 import com.laker.postman.performance.core.model.PerformanceRealtimeMetrics;
 import com.laker.postman.performance.core.plan.PerformanceAssertionElement;
 import com.laker.postman.performance.core.request.PerformanceRequestSnapshot;
@@ -262,7 +263,12 @@ public class PerformanceRequestExecutor {
                     );
                     interrupted = true;
                 } else {
-                    log.error("请求执行失败: {}", ex.getMessage(), ex);
+                    if (ex instanceof ProxyConfigurationException) {
+                        // 配置错误每个请求都会重复，不打堆栈
+                        log.warn("请求被代理配置阻止: {}", ex.getMessage());
+                    } else {
+                        log.error("请求执行失败: {}", ex.getMessage(), ex);
+                    }
                     errorMsg = I18nUtil.getMessage(MessageKeys.PERFORMANCE_MSG_REQUEST_FAILED, ex.getMessage());
                     executionFailed = true;
                 }

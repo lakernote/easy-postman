@@ -18,9 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
 class SocksProxyAuthenticatorSupport {
     private final Object INSTALL_LOCK = new Object();
 
-    void configureFor(Proxy proxy, boolean allowWhenGlobalProxyDisabled) {
+    void configureFor(Proxy proxy, boolean hasConfiguredUsername, boolean allowWhenGlobalProxyDisabled) {
         ProxyEndpoint endpoint = ProxyEndpoint.from(proxy);
-        if (endpoint == null || !hasConfiguredUsername()) {
+        if (endpoint == null || !hasConfiguredUsername) {
             return;
         }
         EasyPostmanSocksAuthenticator authenticator = installIfNecessary();
@@ -47,10 +47,6 @@ class SocksProxyAuthenticatorSupport {
         }
     }
 
-    private boolean hasConfiguredUsername() {
-        return hasConfiguredUsername(settings());
-    }
-
     private boolean hasConfiguredUsername(HttpRuntimeSettings runtimeSettings) {
         String username = runtimeSettings.getProxyUsername();
         return username != null && !username.trim().isEmpty();
@@ -69,6 +65,9 @@ class SocksProxyAuthenticatorSupport {
         );
     }
 
+    /**
+     * Read at connect time; {@code OkHttpClientManager} pins the client's proxy on the connecting thread.
+     */
     private HttpRuntimeSettings settings() {
         return HttpRuntimeSettingsProvider.get();
     }

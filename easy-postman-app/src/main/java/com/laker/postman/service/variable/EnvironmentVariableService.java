@@ -86,7 +86,10 @@ public class EnvironmentVariableService implements VariableProvider {
         return VariableType.ENVIRONMENT;
     }
 
-    private Environment activeEnvironment() {
+    /**
+     * 当前生效环境：运行作用域环境优先，其次为 GUI 激活环境。环境变量与环境代理都按此规则取值。
+     */
+    public Environment activeEnvironment() {
         Environment scopedEnvironment = RunScopedVariableContext.currentEnvironment();
         return scopedEnvironment == null ? EnvironmentService.getActiveEnvironment() : scopedEnvironment;
     }

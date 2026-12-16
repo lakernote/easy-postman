@@ -503,7 +503,7 @@ public class RequestTreeCoordinator {
             if (item != null) {
                 DefaultMutableTreeNode parent = (DefaultMutableTreeNode) node.getParent();
                 int idx = parent.getIndex(node);
-                infos.add(new RequestCopyInfo(item, parent, idx));
+                infos.add(new RequestCopyInfo(currentRequestState(item), parent, idx));
             }
         }
         return infos;
@@ -532,7 +532,7 @@ public class RequestTreeCoordinator {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
             HttpRequestItem item = CollectionTreeNodes.request(node).orElse(null);
             if (item != null) {
-                HttpRequestItem copy = JsonUtil.deepCopy(item, HttpRequestItem.class);
+                HttpRequestItem copy = JsonUtil.deepCopy(currentRequestState(item), HttpRequestItem.class);
                 copiedRequests.add(copy);
             }
         }
@@ -603,13 +603,26 @@ public class RequestTreeCoordinator {
     }
 
     /**
+     * Returns the live editor state for the request when its tab is open, otherwise the saved tree payload.
+     * Duplicate/copy actions must copy what the user currently sees, not the last saved version.
+     */
+    private static HttpRequestItem currentRequestState(HttpRequestItem savedItem) {
+        if (savedItem == null || savedItem.getId() == null || savedItem.getId().isBlank()) {
+            return savedItem;
+        }
+        return UiSingletonFactory.getExistingInstance(RequestEditorPanel.class)
+                .flatMap(editor -> editor.findOpenRequestState(savedItem.getId()))
+                .orElse(savedItem);
+    }
+
+    /**
      * 复制请求为cURL命令
      */
     public void copySelectedRequestAsCurl() {
         DefaultMutableTreeNode selectedNode = getSelectedNode();
         if (selectedNode == null) return;
 
-        HttpRequestItem item = CollectionTreeNodes.request(selectedNode).orElse(null);
+        HttpRequestItem item = currentRequestState(CollectionTreeNodes.request(selectedNode).orElse(null));
         if (item == null) return;
         try {
             PreparedRequest req = PreparedRequestFactory.build(item);

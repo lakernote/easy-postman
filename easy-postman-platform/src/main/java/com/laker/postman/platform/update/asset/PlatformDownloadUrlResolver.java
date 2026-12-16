@@ -33,7 +33,7 @@ public class PlatformDownloadUrlResolver {
 
     public UpdateAsset resolveAsset(JSONArray assets, String sourceName) {
         String downloadUrl = resolveDownloadUrl(assets);
-        if (downloadUrl == null) {
+        if (downloadUrl == null || downloadUrl.isBlank()) {
             return null;
         }
         String sha256 = GitHubUpdateSource.NAME.equalsIgnoreCase(sourceName)

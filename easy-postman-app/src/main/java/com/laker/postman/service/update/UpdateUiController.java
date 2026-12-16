@@ -1,6 +1,7 @@
 package com.laker.postman.service.update;
 
 import cn.hutool.json.JSONArray;
+import cn.hutool.json.JSONObject;
 import com.laker.postman.common.UiSingletonFactory;
 import com.laker.postman.frame.MainFrame;
 import com.laker.postman.platform.update.model.UpdateInfo;
@@ -76,7 +77,7 @@ public class UpdateUiController {
 
             // 处理用户选择: 0=手动下载, 1=自动更新, 2=稍后提醒, 3=忽略此版本, -1=关闭对话框
             switch (choice) {
-                case 0 -> openManualDownloadPage();
+                case 0 -> openManualDownloadPage(updateInfo);
                 // 让更新对话框的关闭和主窗口重绘先完成，再进入进度对话框的 modal 循环
                 case 1 -> SwingUtilities.invokeLater(() -> showUpdateTypeSelectionAndStart(updateInfo));
                 case 3 -> runIgnoreVersion(onIgnoreVersion);
@@ -129,12 +130,16 @@ public class UpdateUiController {
     }
 
     /**
-     * 打开手动下载页面 - 动态选择最佳更新源
+     * 打开提供当前更新的发布页面
      */
-    private void openManualDownloadPage() {
+    private void openManualDownloadPage(UpdateInfo updateInfo) {
         try {
-            // 选择最佳更新源
-            UpdateSource source = sourceSelector.selectBestSource();
+            JSONObject releaseInfo = updateInfo.getReleaseInfo();
+            String sourceName = releaseInfo == null ? null : releaseInfo.getStr(UpdateSource.SOURCE_METADATA_KEY);
+            UpdateSource source = sourceSelector.getSource(sourceName);
+            if (source == null) {
+                source = sourceSelector.selectBestSource();
+            }
             String releaseUrl = source.getWebUrl();
 
             log.info("Opening manual download page from {}: {}", source.getName(), releaseUrl);
@@ -246,18 +251,19 @@ public class UpdateUiController {
     }
 
     /**
-     * 显示安装提示并静默安装
+     * 提示用户打开安装包或便携版压缩包
      *
      * @param installerFile 下载的安装包文件
      */
     private void showInstallPrompt(File installerFile) {
-        // 安装包全量更新：静默安装
-        String message = I18nUtil.getMessage(MessageKeys.UPDATE_INSTALLER_INSTALL_PROMPT);
+        boolean portableArchive = UpdateDownloader.isPortableArchive(installerFile);
+        String message = I18nUtil.getMessage(portableArchive
+                ? MessageKeys.UPDATE_PORTABLE_OPEN_PROMPT : MessageKeys.UPDATE_INSTALLER_INSTALL_PROMPT);
 
         int choice = JOptionPane.showConfirmDialog(
                 UiSingletonFactory.getInstance(MainFrame.class),
                 message,
-                I18nUtil.getMessage(MessageKeys.UPDATE_DOWNLOADING),
+                I18nUtil.getMessage(portableArchive ? MessageKeys.UPDATE_DOWNLOADED : MessageKeys.UPDATE_DOWNLOADING),
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.QUESTION_MESSAGE);
 

@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.File;
@@ -13,8 +14,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -301,14 +304,46 @@ public class UpdateDownloaderTest {
         assertFalse(Files.exists(installer));
     }
 
+    @DataProvider
+    public Object[][] installerLaunchActions() {
+        return new Object[][] {
+                {"EasyPostman-portable.ZIP", List.of("open", "success")},
+                {"EasyPostman.dmg", List.of("open", "exit", "success")}
+        };
+    }
+
+    @Test(dataProvider = "installerLaunchActions")
+    public void shouldOnlyExitForNativeInstaller(String fileName, List<String> expectedActions) {
+        File installer = directory.resolve(fileName).toFile();
+        List<String> actions = new ArrayList<>();
+        UpdateDownloader launcher = new UpdateDownloader(new UpdateInstallerFileStore(directory)) {
+            @Override
+            void openWithDefaultApplication(File file) {
+                assertEquals(file, installer);
+                actions.add("open");
+            }
+
+            @Override
+            void scheduleApplicationExit() {
+                actions.add("exit");
+            }
+        };
+
+        launcher.installUpdate(installer, success -> actions.add(success ? "success" : "failure"));
+
+        assertEquals(actions, expectedActions);
+    }
+
     @Test
     public void shouldAcceptDownloadMatchingTheExpectedSha256() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setBody("installer"));
             RecordingCallback callback = new RecordingCallback();
 
-            File downloaded = downloader.downloadAsync(
-                    server.url("/EasyPostman.dmg").toString(), sha256("installer"), () -> null, callback)
+            File downloaded = downloader.downloadAssetAsync(
+                    new UpdateAsset(server.url("/EasyPostman.dmg").toString(), sha256("installer")),
+                    () -> null,
+                    callback)
                     .get(10, TimeUnit.SECONDS);
 
             assertNotNull(downloaded);
@@ -324,10 +359,10 @@ public class UpdateDownloaderTest {
             fallback.enqueue(new MockResponse().setBody("installer"));
             RecordingCallback callback = new RecordingCallback();
 
-            File downloaded = downloader.downloadAsync(
-                    primary.url("/EasyPostman.dmg").toString(),
-                    sha256("installer"),
-                    () -> fallback.url("/EasyPostman.dmg").toString(),
+            String expectedSha256 = sha256("installer");
+            File downloaded = downloader.downloadAssetAsync(
+                    new UpdateAsset(primary.url("/EasyPostman.dmg").toString(), expectedSha256),
+                    () -> new UpdateAsset(fallback.url("/EasyPostman.dmg").toString(), expectedSha256),
                     callback).get(10, TimeUnit.SECONDS);
 
             assertNotNull(downloaded);
@@ -344,8 +379,10 @@ public class UpdateDownloaderTest {
             server.enqueue(new MockResponse().setBody("tampered"));
             RecordingCallback callback = new RecordingCallback();
 
-            File downloaded = downloader.downloadAsync(
-                    server.url("/EasyPostman.dmg").toString(), sha256("installer"), () -> null, callback)
+            File downloaded = downloader.downloadAssetAsync(
+                    new UpdateAsset(server.url("/EasyPostman.dmg").toString(), sha256("installer")),
+                    () -> null,
+                    callback)
                     .get(10, TimeUnit.SECONDS);
 
             assertNull(downloaded);

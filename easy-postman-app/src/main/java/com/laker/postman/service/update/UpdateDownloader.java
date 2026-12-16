@@ -30,6 +30,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
@@ -91,23 +92,10 @@ public class UpdateDownloader {
     public CompletableFuture<File> downloadAsync(String downloadUrl,
                                                  Supplier<String> fallbackUrlSupplier,
                                                  DownloadProgressCallback callback) {
-        return downloadAsync(downloadUrl, null, fallbackUrlSupplier, callback);
-    }
-
-    /**
-     * Same as {@link #downloadAsync(String, Supplier, DownloadProgressCallback)}, and rejects any file, from the
-     * primary or the fallback URL, whose SHA-256 is not {@code expectedSha256}.
-     *
-     * @param expectedSha256 lowercase hex SHA-256 of the installer, or {@code null} to skip the check
-     */
-    public CompletableFuture<File> downloadAsync(String downloadUrl,
-                                                 String expectedSha256,
-                                                 Supplier<String> fallbackUrlSupplier,
-                                                 DownloadProgressCallback callback) {
         Objects.requireNonNull(fallbackUrlSupplier, "fallbackUrlSupplier");
-        return downloadAssetAsync(new UpdateAsset(downloadUrl, expectedSha256), () -> {
+        return downloadAssetAsync(new UpdateAsset(downloadUrl, null), () -> {
             String fallbackUrl = fallbackUrlSupplier.get();
-            return fallbackUrl == null ? null : new UpdateAsset(fallbackUrl, expectedSha256);
+            return fallbackUrl == null ? null : new UpdateAsset(fallbackUrl, null);
         }, callback);
     }
 
@@ -409,7 +397,7 @@ public class UpdateDownloader {
     }
 
     /**
-     * Opens the downloaded installer and schedules a normal application shutdown when successful.
+     * Opens the downloaded update. Native installers trigger application shutdown after launch.
      */
     public void installUpdate(File installerFile, Consumer<Boolean> callback) {
         Objects.requireNonNull(installerFile, "installerFile");
@@ -417,13 +405,15 @@ public class UpdateDownloader {
 
         boolean success;
         try {
-            if (installerFile.getName().toLowerCase().endsWith(".exe")) {
+            if (installerFile.getName().toLowerCase(Locale.ROOT).endsWith(".exe")) {
                 startWindowsInstaller(installerFile);
             } else {
                 log.info("Opening installer with default application: {}", installerFile.getAbsolutePath());
-                Desktop.getDesktop().open(installerFile);
+                openWithDefaultApplication(installerFile);
             }
-            scheduleApplicationExit();
+            if (!isPortableArchive(installerFile)) {
+                scheduleApplicationExit();
+            }
             success = true;
         } catch (Exception ex) {
             log.error("Failed to open installer", ex);
@@ -436,6 +426,10 @@ public class UpdateDownloader {
 
     void discardDownloadedInstaller(File installerFile) {
         fileStore.discard(installerFile);
+    }
+
+    static boolean isPortableArchive(File installerFile) {
+        return installerFile.getName().toLowerCase(Locale.ROOT).endsWith(".zip");
     }
 
     private void startWindowsInstaller(File executable) throws IOException {
@@ -457,7 +451,11 @@ public class UpdateDownloader {
         log.info("Started EXE installer: {}", executable.getAbsolutePath());
     }
 
-    private void scheduleApplicationExit() {
+    void openWithDefaultApplication(File installerFile) throws IOException {
+        Desktop.getDesktop().open(installerFile);
+    }
+
+    void scheduleApplicationExit() {
         log.info("Preparing to exit application for update installation...");
         SwingUtilities.invokeLater(() -> BeanFactory.getBean(AppExitCoordinator.class).exitApplication());
     }

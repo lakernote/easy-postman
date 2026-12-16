@@ -36,6 +36,22 @@ public class FallbackDownloadUrlResolver {
     }
 
     public UpdateAsset resolveAsset(String expectedVersion, String primarySourceName, String primarySha256) {
+        FallbackRelease fallback = findReleaseWithInstaller(expectedVersion, primarySourceName);
+        if (fallback == null) {
+            return null;
+        }
+
+        UpdateAsset asset = fallback.asset();
+        return asset.sha256() != null || primarySha256 == null
+                ? asset : new UpdateAsset(asset.downloadUrl(), primarySha256);
+    }
+
+    public JSONObject resolveReleaseWithInstaller(String expectedVersion, String primarySourceName) {
+        FallbackRelease fallback = findReleaseWithInstaller(expectedVersion, primarySourceName);
+        return fallback == null ? null : fallback.metadata();
+    }
+
+    private FallbackRelease findReleaseWithInstaller(String expectedVersion, String primarySourceName) {
         if (expectedVersion == null || expectedVersion.isBlank()) {
             return null;
         }
@@ -74,12 +90,14 @@ public class FallbackDownloadUrlResolver {
 
             log.info("Resolved fallback download URL from {} for {}: {}",
                     fallbackSource.getName(), expectedVersion, asset.downloadUrl());
-            return asset.sha256() != null || primarySha256 == null
-                    ? asset : new UpdateAsset(asset.downloadUrl(), primarySha256);
+            return new FallbackRelease(releaseInfo, asset);
         } catch (Exception ex) {
             log.warn("Failed to resolve fallback download URL from {}: {}",
                     fallbackSource.getName(), ex.getMessage());
             return null;
         }
+    }
+
+    private record FallbackRelease(JSONObject metadata, UpdateAsset asset) {
     }
 }

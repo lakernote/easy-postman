@@ -3,6 +3,7 @@ package com.laker.postman.platform.update;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
+import com.laker.postman.platform.update.asset.FallbackDownloadUrlResolver;
 import com.laker.postman.platform.update.asset.PlatformDownloadUrlResolver;
 import com.laker.postman.platform.update.model.UpdateInfo;
 import com.laker.postman.platform.update.source.UpdateSource;
@@ -23,14 +24,20 @@ public class VersionChecker {
 
     private final UpdateSourceSelector sourceSelector;
     private final PlatformDownloadUrlResolver downloadUrlResolver;
+    private final FallbackDownloadUrlResolver fallbackDownloadUrlResolver;
 
     public VersionChecker() {
         this(UpdateSettingsProvider.defaults());
     }
 
     public VersionChecker(UpdateSettingsProvider settingsProvider) {
-        this.sourceSelector = new UpdateSourceSelector(settingsProvider);
+        this(new UpdateSourceSelector(settingsProvider));
+    }
+
+    VersionChecker(UpdateSourceSelector sourceSelector) {
+        this.sourceSelector = sourceSelector;
         this.downloadUrlResolver = new PlatformDownloadUrlResolver();
+        this.fallbackDownloadUrlResolver = new FallbackDownloadUrlResolver(sourceSelector);
     }
 
     /**
@@ -43,8 +50,9 @@ public class VersionChecker {
             // 选择最佳更新源
             UpdateSource primarySource = sourceSelector.selectBestSource();
             JSONObject releaseInfo = primarySource.fetchLatestReleaseInfo();
+            boolean usedFallbackSource = releaseInfo == null;
 
-            if (releaseInfo == null) {
+            if (usedFallbackSource) {
                 // 尝试备用源
                 UpdateSource fallbackSource = sourceSelector.getFallbackSource(primarySource);
                 log.info("Primary source failed, trying fallback source: {}", fallbackSource.getName());
@@ -63,18 +71,20 @@ public class VersionChecker {
                 return UpdateInfo.noUpdateAvailable(I18nUtil.getMessage(MessageKeys.UPDATE_NO_VERSION_INFO));
             }
 
-            if (VersionComparator.isNewer(latestVersion, currentVersion)) {
-                String downloadUrl = getDownloadUrl(releaseInfo);
-                if (CharSequenceUtil.isNotBlank(downloadUrl)) {
-                    return UpdateInfo.updateAvailable(currentVersion, latestVersion, releaseInfo);
-                } else {
-                    // 有新版本，但当前平台没有对应的安装包（可能还在上传中）
-                    log.info("Newer version {} found, but no download asset available for current platform", latestVersion);
-                    return UpdateInfo.updateAvailableNoAsset(currentVersion, latestVersion, releaseInfo);
-                }
-            } else {
+            if (!VersionComparator.isNewer(latestVersion, currentVersion)) {
                 return UpdateInfo.noUpdateAvailable(I18nUtil.getMessage(MessageKeys.UPDATE_ALREADY_LATEST, currentVersion));
             }
+            if (CharSequenceUtil.isNotBlank(getDownloadUrl(releaseInfo))) {
+                return UpdateInfo.updateAvailable(currentVersion, latestVersion, releaseInfo);
+            }
+            if (!usedFallbackSource) {
+                JSONObject fallbackRelease = fallbackDownloadUrlResolver.resolveReleaseWithInstaller(latestVersion, sourceName);
+                if (fallbackRelease != null) {
+                    return UpdateInfo.updateAvailable(currentVersion, latestVersion, fallbackRelease);
+                }
+            }
+            log.info("Newer version {} found, but no download asset available for current platform", latestVersion);
+            return UpdateInfo.updateAvailableNoAsset(currentVersion, latestVersion, releaseInfo);
 
         } catch (Exception e) {
             log.debug("Failed to check for updates", e);

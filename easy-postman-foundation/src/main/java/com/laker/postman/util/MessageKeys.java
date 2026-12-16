@@ -76,6 +76,7 @@ public final class MessageKeys {
 
     // ============ 全量静默更新相关 ============
     public static final String UPDATE_INSTALLER_INSTALL_PROMPT = "update.installer.install.prompt";
+    public static final String UPDATE_PORTABLE_OPEN_PROMPT = "update.portable.open.prompt";
 
     // ============ 版本检查器相关 ============
     public static final String UPDATE_FETCH_RELEASE_FAILED = "update.fetch_release_failed";

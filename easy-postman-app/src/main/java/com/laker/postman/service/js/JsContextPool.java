@@ -1,5 +1,6 @@
 package com.laker.postman.service.js;
 
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -37,6 +38,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Slf4j
 public class JsContextPool {
 
+    private static final HostAccess SCRIPT_HOST_ACCESS = HostAccess.newBuilder(HostAccess.ALL)
+            .denyAccess(ProxyConfig.class)
+            .build();
     private static final Engine ENGINE = Engine.newBuilder()
             .option("engine.WarnInterpreterOnly", "false")
             .build();
@@ -294,7 +298,7 @@ public class JsContextPool {
     private PooledContext createNewContext() {
         try {
             Context context = Context.newBuilder("js")
-                    .allowHostAccess(HostAccess.ALL)
+                    .allowHostAccess(SCRIPT_HOST_ACCESS)
                     .allowHostClassLookup(className -> false)
                     .allowNativeAccess(false)
                     .out(OutputStream.nullOutputStream())

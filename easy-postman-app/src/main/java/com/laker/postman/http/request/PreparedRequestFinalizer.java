@@ -1,6 +1,7 @@
 package com.laker.postman.http.request;
 
 import com.laker.postman.http.runtime.model.PreparedRequest;
+import com.laker.postman.http.runtime.app.AppHttpRuntimeBootstrap;
 import com.laker.postman.http.runtime.mapper.PreparedRequestMapper;
 import com.laker.postman.request.model.AuthApiKeyPlacement;
 import com.laker.postman.request.model.HttpHeader;
@@ -68,6 +69,8 @@ public class PreparedRequestFinalizer {
             request.body = VariableResolver.resolve(request.body);
 
             applyDeferredAuthorization(request, deferredAuthorization);
+            // Pin the environment/global proxy once, after pre-request scripts may have changed proxy variables.
+            PreparedRequest.setProxyConfig(request, AppHttpRuntimeBootstrap.requestProxySnapshot());
         } finally {
             RequestExecutionContext.clearCurrentScope();
         }

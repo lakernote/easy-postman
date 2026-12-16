@@ -3,14 +3,19 @@ package com.laker.postman.http.runtime.okhttp;
 import com.laker.postman.certificate.TrustedCertificateEntry;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.config.ProxyConfig;
+import com.laker.postman.http.runtime.error.ProxyConfigurationException;
 import com.laker.postman.http.runtime.observation.SafeSocketAddressFormatter;
 import com.laker.postman.http.runtime.ssl.SSLConfigurationUtil;
 import com.laker.postman.request.model.HttpRequestProxyPolicy;
+import com.laker.postman.util.I18nUtil;
+import com.laker.postman.util.MessageKeys;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
 import okhttp3.Authenticator;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.*;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +32,7 @@ import static com.laker.postman.request.util.HttpUrlUtil.extractBaseUri;
 @Slf4j
 public class OkHttpClientManager {
     // 相同传输配置共享 Client，避免访问大量域名后无限累积 Dispatcher/ConnectionPool。
-    private static final Map<String, OkHttpClient> clientMap = new ConcurrentHashMap<>();
+    private static final Map<ClientProfileKey, OkHttpClient> clientMap = new ConcurrentHashMap<>();
     // 连接池参数
     private static final int MAX_IDLE_CONNECTIONS = 6;
     private static final long KEEP_ALIVE_DURATION = 90L;
@@ -83,62 +88,73 @@ public class OkHttpClientManager {
     }
 
     public static OkHttpClient getClient(String baseUri, boolean followRedirects, HttpRequestProxyPolicy proxyPolicy) {
-        HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
-        return getOrCreateClient(
-                baseUri,
-                followRedirects,
-                resolveSslVerificationMode(baseUri, resolvedProxyPolicy),
-                resolvedProxyPolicy
-        );
+        return getClient(baseUri, followRedirects, proxyPolicy, null);
     }
 
     /**
-     * @deprecated use {@link #getClientForSslMode(String, boolean, SSLConfigurationUtil.SSLVerificationMode, HttpRequestProxyPolicy)}.
+     * @param proxy proxy configuration for this client; {@code null} captures the current global proxy once
      */
-    @Deprecated
-    public static OkHttpClient createClientForSslMode(String baseUri,
-                                                      boolean followRedirects,
-                                                      SSLConfigurationUtil.SSLVerificationMode sslMode,
-                                                      HttpRequestProxyPolicy proxyPolicy) {
-        return getClientForSslMode(baseUri, followRedirects, sslMode, proxyPolicy);
+    public static OkHttpClient getClient(String baseUri,
+                                         boolean followRedirects,
+                                         HttpRequestProxyPolicy proxyPolicy,
+                                         ProxyConfig proxy) {
+        HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
+        ProxyConfig resolvedProxy = resolveProxy(proxy);
+        return getOrCreateClient(
+                baseUri,
+                followRedirects,
+                resolveSslVerificationMode(baseUri, resolvedProxyPolicy, resolvedProxy),
+                resolvedProxyPolicy,
+                resolvedProxy
+        );
     }
 
     public static OkHttpClient getClientForSslMode(String baseUri,
                                                    boolean followRedirects,
                                                    SSLConfigurationUtil.SSLVerificationMode sslMode,
-                                                   HttpRequestProxyPolicy proxyPolicy) {
+                                                   HttpRequestProxyPolicy proxyPolicy,
+                                                   ProxyConfig proxy) {
         HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
-        OkHttpClient baseClient = getClient(baseUri, followRedirects, resolvedProxyPolicy);
-        String key = buildClientProfileKey(baseUri, followRedirects, sslMode, resolvedProxyPolicy);
+        ProxyConfig resolvedProxy = resolveProxy(proxy);
+        OkHttpClient baseClient = getClient(baseUri, followRedirects, resolvedProxyPolicy, resolvedProxy);
+        ClientProfileKey key = buildClientProfileKey(baseUri, followRedirects, sslMode, resolvedProxyPolicy, resolvedProxy);
         return clientMap.computeIfAbsent(key,
                 ignored -> createClient(
                         baseUri,
                         followRedirects,
                         sslMode,
                         baseClient.dispatcher(),
-                        resolvedProxyPolicy
+                        resolvedProxyPolicy,
+                        resolvedProxy
                 ));
     }
 
     private static OkHttpClient getOrCreateClient(String baseUri,
                                                   boolean followRedirects,
                                                   SSLConfigurationUtil.SSLVerificationMode sslMode,
-                                                  HttpRequestProxyPolicy proxyPolicy) {
-        String key = buildClientProfileKey(baseUri, followRedirects, sslMode, proxyPolicy);
+                                                  HttpRequestProxyPolicy proxyPolicy,
+                                                  ProxyConfig proxy) {
+        ClientProfileKey key = buildClientProfileKey(baseUri, followRedirects, sslMode, proxyPolicy, proxy);
         return clientMap.computeIfAbsent(key,
-                ignored -> createClient(baseUri, followRedirects, sslMode, proxyPolicy));
+                ignored -> createClient(baseUri, followRedirects, sslMode, proxyPolicy, proxy));
     }
 
-    private static String buildClientProfileKey(String baseUri,
-                                                boolean followRedirects,
-                                                SSLConfigurationUtil.SSLVerificationMode sslMode,
-                                                HttpRequestProxyPolicy proxyPolicy) {
+    private static ClientProfileKey buildClientProfileKey(String baseUri,
+                                                          boolean followRedirects,
+                                                          SSLConfigurationUtil.SSLVerificationMode sslMode,
+                                                          HttpRequestProxyPolicy proxyPolicy,
+                                                          ProxyConfig proxy) {
         URI uri = tryParseUri(baseUri, "HTTP client cache key");
         String transport = uri != null && isSecureScheme(uri.getScheme()) ? "secure" : "plain";
-        return transport
-                + "|redirects:" + followRedirects
-                + "|sslMode:" + sslMode
-                + "|" + getProxyConfigKey(baseUri, proxyPolicy);
+        ProxyConfig activeProxy = !proxy.unavailable() && proxyPolicy != HttpRequestProxyPolicy.NO_PROXY
+                && isProxyEnabledForPolicy(proxyPolicy, proxy) ? proxy : null;
+        return new ClientProfileKey(
+                transport, followRedirects, sslMode, getProxyConfigKey(baseUri, proxyPolicy, proxy), activeProxy);
+    }
+
+    private record ClientProfileKey(String transport, boolean followRedirects,
+                                    SSLConfigurationUtil.SSLVerificationMode sslMode,
+                                    String runtimeSettings, ProxyConfig activeProxy) {
     }
 
     /**
@@ -170,7 +186,19 @@ public class OkHttpClientManager {
                                                            int readTimeoutMs,
                                                            int writeTimeoutMs,
                                                            List<Protocol> protocols) {
+        return createDedicatedClientForUrl(url, followRedirects, connectTimeoutMs, readTimeoutMs, writeTimeoutMs,
+                protocols, null);
+    }
+
+    public static OkHttpClient createDedicatedClientForUrl(String url,
+                                                           boolean followRedirects,
+                                                           int connectTimeoutMs,
+                                                           int readTimeoutMs,
+                                                           int writeTimeoutMs,
+                                                           List<Protocol> protocols,
+                                                           ProxyConfig proxy) {
         String baseUri = extractBaseUri(url);
+        ProxyConfig resolvedProxy = resolveProxy(proxy);
         Dispatcher dispatcher = new Dispatcher();
         dispatcher.setMaxRequests(DEFAULT_MAX_REQUESTS);
         dispatcher.setMaxRequestsPerHost(DEFAULT_MAX_REQUESTS_PER_HOST);
@@ -178,13 +206,14 @@ public class OkHttpClientManager {
         OkHttpClient client = createClient(
                 baseUri,
                 followRedirects,
-                resolveSslVerificationMode(baseUri, HttpRequestProxyPolicy.DEFAULT),
+                resolveSslVerificationMode(baseUri, HttpRequestProxyPolicy.DEFAULT, resolvedProxy),
                 dispatcher,
                 1,
                 30L,
                 true,
                 CookieJar.NO_COOKIES,
-                HttpRequestProxyPolicy.DEFAULT
+                HttpRequestProxyPolicy.DEFAULT,
+                resolvedProxy
         );
         OkHttpClient.Builder builder = client.newBuilder()
                 .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
@@ -199,54 +228,75 @@ public class OkHttpClientManager {
     /**
      * 配置网络代理
      */
-    private static void configureProxy(OkHttpClient.Builder builder, String baseUri, HttpRequestProxyPolicy proxyPolicy) {
+    private static void configureProxy(OkHttpClient.Builder builder,
+                                       String baseUri,
+                                       HttpRequestProxyPolicy proxyPolicy,
+                                       ProxyConfig proxy) {
         HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
-        if (resolvedProxyPolicy == HttpRequestProxyPolicy.NO_PROXY || !isProxyEnabledForPolicy(resolvedProxyPolicy)) {
+        if (proxy.unavailable() && resolvedProxyPolicy == HttpRequestProxyPolicy.USE_PROXY) {
+            throw new ProxyConfigurationException(I18nUtil.getMessage(MessageKeys.REQUEST_PROXY_ERROR_UNAVAILABLE));
+        }
+        if (proxy.unavailable()
+                || resolvedProxyPolicy == HttpRequestProxyPolicy.NO_PROXY
+                || !isProxyEnabledForPolicy(resolvedProxyPolicy, proxy)) {
             // The JVM may still expose OS proxy settings via the default ProxySelector.
-            // Force direct connections when the in-app proxy toggle is off.
+            // Force direct connections when the in-app proxy toggle is off or the settings are unreadable.
             builder.proxy(Proxy.NO_PROXY);
             return;
         }
 
-        if (settings().isSystemProxyMode()) {
-            configureSystemProxy(builder, baseUri, resolvedProxyPolicy);
+        if (proxy.configurationError() != null) {
+            // Never fall back to a direct connection when the user explicitly configured a proxy.
+            throw new ProxyConfigurationException(proxy.configurationError());
+        }
+
+        if (proxy.systemMode()) {
+            configureSystemProxy(builder, baseUri, resolvedProxyPolicy, proxy);
+            return;
+        }
+
+        Proxy manualProxy = createManualProxy(proxy);
+        if (manualProxy == null) {
+            if (resolvedProxyPolicy == HttpRequestProxyPolicy.USE_PROXY) {
+                // The request explicitly asked for a proxy; connecting directly would silently bypass it.
+                throw new ProxyConfigurationException(I18nUtil.getMessage(MessageKeys.REQUEST_PROXY_ERROR_INCOMPLETE));
+            }
+            builder.proxy(Proxy.NO_PROXY);
             return;
         }
 
         try {
-            Proxy proxy = createManualProxy();
-            if (proxy == null) {
-                builder.proxy(Proxy.NO_PROXY);
-                return;
-            }
-
-            builder.proxy(proxy);
-            SocksProxyAuthenticatorSupport.configureFor(proxy, shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(resolvedProxyPolicy));
-            configureProxyAuthenticator(builder);
-        } catch (Exception e) {
+            builder.proxy(manualProxy);
+            SocksProxyAuthenticatorSupport.configureFor(manualProxy, proxy.hasUsername(),
+                    shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(resolvedProxyPolicy, proxy));
+            configureProxyAuthenticator(builder, proxy);
+        } catch (RuntimeException e) {
             log.error("Failed to configure proxy for {}: {}", baseUri, e.getMessage(), e);
+            if (resolvedProxyPolicy == HttpRequestProxyPolicy.USE_PROXY) {
+                throw new ProxyConfigurationException(I18nUtil.getMessage(MessageKeys.REQUEST_PROXY_ERROR_UNAVAILABLE));
+            }
             builder.proxy(Proxy.NO_PROXY);
         }
     }
 
-    private static Proxy createManualProxy() {
-        String proxyHost = normalizedProxyHost();
+    private static Proxy createManualProxy(ProxyConfig proxy) {
+        String proxyHost = proxy.host().trim();
         if (proxyHost.isEmpty()) {
             return null;
         }
 
-        int proxyPort = settings().getProxyPort();
+        int proxyPort = proxy.port();
         if (proxyPort <= 0 || proxyPort > 65535) {
             return null;
         }
-        String proxyType = settings().getProxyType();
-        Proxy.Type type = HttpRuntimeSettings.PROXY_TYPE_SOCKS.equalsIgnoreCase(proxyType) ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+        Proxy.Type type = proxy.socks() ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
         return new Proxy(type, new InetSocketAddress(proxyHost, proxyPort));
     }
 
     private static void configureSystemProxy(OkHttpClient.Builder builder,
                                              String baseUri,
-                                             HttpRequestProxyPolicy proxyPolicy) {
+                                             HttpRequestProxyPolicy proxyPolicy,
+                                             ProxyConfig proxy) {
         ProxySelector selector = getSystemProxySelector();
         if (selector == null) {
             log.debug("System proxy auto-detection is unavailable, using direct connection");
@@ -254,12 +304,14 @@ public class OkHttpClientManager {
         }
 
         builder.proxySelector(selector);
-        configureSystemSocksProxyAuthentication(selector, baseUri, shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(proxyPolicy));
-        configureProxyAuthenticator(builder);
+        configureSystemSocksProxyAuthentication(selector, baseUri, proxy.hasUsername(),
+                shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(proxyPolicy, proxy));
+        configureProxyAuthenticator(builder, proxy);
     }
 
     private static void configureSystemSocksProxyAuthentication(ProxySelector selector,
                                                                 String baseUri,
+                                                                boolean hasUsername,
                                                                 boolean allowWhenGlobalProxyDisabled) {
         URI uri = tryParseUri(baseUri, "system SOCKS proxy authentication");
         if (uri == null) {
@@ -270,24 +322,25 @@ public class OkHttpClientManager {
             return;
         }
         for (Proxy proxy : proxies) {
-            SocksProxyAuthenticatorSupport.configureFor(proxy, allowWhenGlobalProxyDisabled);
+            SocksProxyAuthenticatorSupport.configureFor(proxy, hasUsername, allowWhenGlobalProxyDisabled);
         }
     }
 
-    private static boolean shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(HttpRequestProxyPolicy proxyPolicy) {
-        return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY && !settings().isProxyEnabled();
+    private static boolean shouldAllowSocksAuthenticationWhenGlobalProxyDisabled(HttpRequestProxyPolicy proxyPolicy,
+                                                                                 ProxyConfig proxy) {
+        return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY && !proxy.enabled();
     }
 
-    private static void configureProxyAuthenticator(OkHttpClient.Builder builder) {
-        String proxyUsername = settings().getProxyUsername();
-        String proxyPassword = settings().getProxyPassword();
+    private static void configureProxyAuthenticator(OkHttpClient.Builder builder, ProxyConfig proxy) {
+        String proxyUsername = proxy.username();
+        String proxyPassword = proxy.password();
 
         if (proxyUsername.trim().isEmpty() || proxyPassword.trim().isEmpty()) {
             return;
         }
 
         // Auto-detected proxies only receive credentials after an explicit Basic challenge.
-        boolean allowPreemptive = !settings().isSystemProxyMode();
+        boolean allowPreemptive = !proxy.systemMode();
         String credential = Credentials.basic(proxyUsername.trim(), proxyPassword);
         Authenticator proxyAuthenticator = (route, response) ->
                 buildProxyAuthorizationRequest(response, credential, allowPreemptive);
@@ -322,7 +375,8 @@ public class OkHttpClientManager {
     private static OkHttpClient createClient(String baseUri,
                                              boolean followRedirects,
                                              SSLConfigurationUtil.SSLVerificationMode sslMode,
-                                             HttpRequestProxyPolicy proxyPolicy) {
+                                             HttpRequestProxyPolicy proxyPolicy,
+                                             ProxyConfig proxy) {
         Dispatcher dispatcher = new Dispatcher();
         dispatcher.setMaxRequests(DEFAULT_MAX_REQUESTS);
         dispatcher.setMaxRequestsPerHost(DEFAULT_MAX_REQUESTS_PER_HOST);
@@ -335,7 +389,8 @@ public class OkHttpClientManager {
                 KEEP_ALIVE_DURATION,
                 true,
                 GLOBAL_COOKIE_JAR,
-                proxyPolicy
+                proxyPolicy,
+                proxy
         );
     }
 
@@ -344,7 +399,8 @@ public class OkHttpClientManager {
                                                             SSLConfigurationUtil.SSLVerificationMode sslMode,
                                                             HttpClientRuntimeConfig config,
                                                             CookieJar cookieJar,
-                                                            HttpRequestProxyPolicy proxyPolicy) {
+                                                            HttpRequestProxyPolicy proxyPolicy,
+                                                            ProxyConfig proxy) {
         HttpClientRuntimeConfig resolvedConfig = config == null ? HttpClientRuntimeConfig.defaults() : config;
         Dispatcher dispatcher = new Dispatcher();
         dispatcher.setMaxRequests(resolvedConfig.maxRequests());
@@ -358,7 +414,8 @@ public class OkHttpClientManager {
                 resolvedConfig.keepAliveDurationSeconds(),
                 false,
                 cookieJar,
-                proxyPolicy
+                proxyPolicy,
+                resolveProxy(proxy)
         );
     }
 
@@ -366,7 +423,8 @@ public class OkHttpClientManager {
                                              boolean followRedirects,
                                              SSLConfigurationUtil.SSLVerificationMode sslMode,
                                              Dispatcher dispatcher,
-                                             HttpRequestProxyPolicy proxyPolicy) {
+                                             HttpRequestProxyPolicy proxyPolicy,
+                                             ProxyConfig proxy) {
         return createClient(
                 baseUri,
                 followRedirects,
@@ -376,7 +434,8 @@ public class OkHttpClientManager {
                 KEEP_ALIVE_DURATION,
                 true,
                 GLOBAL_COOKIE_JAR,
-                proxyPolicy
+                proxyPolicy,
+                proxy
         );
     }
 
@@ -388,7 +447,8 @@ public class OkHttpClientManager {
                                              long poolKeepAliveDurationSeconds,
                                              boolean sslConsoleLoggingEnabled,
                                              CookieJar cookieJar,
-                                             HttpRequestProxyPolicy proxyPolicy) {
+                                             HttpRequestProxyPolicy proxyPolicy,
+                                             ProxyConfig proxy) {
         OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .socketFactory(JvmProxyBypassingSocketFactory.INSTANCE)
                 .connectTimeout(0, TimeUnit.MILLISECONDS)
@@ -411,7 +471,10 @@ public class OkHttpClientManager {
                 .pingInterval(0, TimeUnit.SECONDS);
 
         builder.cookieJar(cookieJar == null ? GLOBAL_COOKIE_JAR : cookieJar);
-        configureProxy(builder, baseUri, proxyPolicy);
+        if (needsConnectTimeSocksCredentials(proxy)) {
+            builder.addInterceptor(new SocksCredentialsInterceptor(proxy));
+        }
+        configureProxy(builder, baseUri, proxyPolicy, proxy);
         configureSSLSettings(builder, baseUri, sslMode, sslConsoleLoggingEnabled);
         return builder.build();
     }
@@ -433,23 +496,20 @@ public class OkHttpClientManager {
     }
 
     public static String runtimeSettingsCacheKey(String baseUri) {
-        return getProxyConfigKey(baseUri);
+        return runtimeSettingsCacheKey(baseUri, HttpRequestProxyPolicy.DEFAULT, null);
     }
 
-    public static String runtimeSettingsCacheKey(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
-        return getProxyConfigKey(baseUri, proxyPolicy);
+    public static String runtimeSettingsCacheKey(String baseUri, HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
+        return getProxyConfigKey(baseUri, proxyPolicy, resolveProxy(proxy));
     }
 
-    private static String getProxyConfigKey(String baseUri) {
-        return getProxyConfigKey(baseUri, HttpRequestProxyPolicy.DEFAULT);
-    }
-
-    private static String getProxyConfigKey(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
+    private static String getProxyConfigKey(String baseUri, HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
         HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
-        String proxyPart = buildProxyConfigKeyPart(baseUri, resolvedProxyPolicy);
+        String proxyPart = buildProxyConfigKeyPart(baseUri, resolvedProxyPolicy, proxy);
 
+        HttpRuntimeSettings settings = settings();
         StringBuilder trustPart = new StringBuilder();
-        for (TrustedCertificateEntry entry : settings().getCustomTrustMaterialEntries()) {
+        for (TrustedCertificateEntry entry : settings.getCustomTrustMaterialEntries()) {
             String trustPath = entry.getPath();
             File trustFile = (trustPath == null || trustPath.isBlank()) ? null : new File(trustPath);
             long trustLastModified = (trustFile != null && trustFile.exists()) ? trustFile.lastModified() : -1L;
@@ -465,43 +525,43 @@ public class OkHttpClientManager {
                     .append(entry.getPassword() == null ? 0 : entry.getPassword().hashCode())
                     .append(';');
         }
-        boolean effectiveProxySslDisabled = isProxyActiveForBaseUri(baseUri, resolvedProxyPolicy)
-                && settings().isProxySslVerificationDisabled();
+        boolean effectiveProxySslDisabled = isProxyActiveForBaseUri(baseUri, resolvedProxyPolicy, proxy)
+                && proxy.sslVerificationDisabled();
         return String.format("%s|ssl:%b:%b|customTrust:%b:%s|%s",
                 proxyPart,
                 effectiveProxySslDisabled,
-                settings().isRequestSslVerificationDisabled(),
-                settings().isCustomTrustMaterialEnabled(),
+                settings.isRequestSslVerificationDisabled(),
+                settings.isCustomTrustMaterialEnabled(),
                 trustPart,
                 buildClientCertificateCachePart(baseUri));
     }
 
-    private static String buildProxyConfigKeyPart(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
+    private static String buildProxyConfigKeyPart(String baseUri, HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
+        if (proxy.unavailable()) {
+            return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY
+                    ? "proxy:unavailable:explicit" : "proxy:unavailable";
+        }
         if (proxyPolicy == HttpRequestProxyPolicy.NO_PROXY) {
             return "proxy:request-disabled";
         }
-        if (!isProxyEnabledForPolicy(proxyPolicy)) {
+        if (!isProxyEnabledForPolicy(proxyPolicy, proxy)) {
             return "proxy:disabled";
         }
-        try {
-            return buildProxyConfigPart(baseUri);
-        } catch (Exception e) {
-            log.warn("Failed to build proxy cache key for {}, using direct proxy fallback", baseUri, e);
-            return "proxy:unavailable";
-        }
+        String part = buildProxyConfigPart(baseUri, proxy);
+        // An incomplete manual proxy goes direct for DEFAULT but fails for USE_PROXY; keep them apart in the cache.
+        return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY ? part + ":explicit" : part;
     }
 
-    private static String buildProxyConfigPart(String baseUri) {
-        if (settings().isSystemProxyMode()) {
-            return "proxy:system:" + describeProxy(selectSystemProxy(baseUri)) + ":"
-                    + settings().getProxyUsername() + ":" + settings().getProxyPassword().hashCode();
+    private static String buildProxyConfigPart(String baseUri, ProxyConfig proxy) {
+        if (proxy.configurationError() != null) {
+            return "proxy:invalid:" + proxy.configurationError();
+        }
+        String credentials = proxy.username() + ":" + proxy.password().hashCode();
+        if (proxy.systemMode()) {
+            return "proxy:system:" + describeProxy(selectSystemProxy(baseUri)) + ":" + credentials;
         }
 
-        return String.format("proxy:manual:%s:%s:%d:%s",
-                settings().getProxyType(),
-                settings().getProxyHost(),
-                settings().getProxyPort(),
-                settings().getProxyUsername() + ":" + settings().getProxyPassword().hashCode());
+        return String.format("proxy:manual:%s:%s:%d:%s", proxy.type(), proxy.host(), proxy.port(), credentials);
     }
 
     private static String buildClientCertificateCachePart(String baseUri) {
@@ -560,49 +620,53 @@ public class OkHttpClientManager {
     }
 
     /**
-     * Resolves the proxy the default request policy would use for the URL under the current settings.
+     * Resolves the proxy the default request policy would use for the URL under {@code proxy}.
      */
-    public static ProxyInspection inspectEffectiveProxyForUrl(String url) {
+    public static ProxyInspection inspectEffectiveProxyForUrl(String url, ProxyConfig proxy) {
+        ProxyConfig resolvedProxy = resolveProxy(proxy);
         String baseUri = extractBaseUriSafely(url, "effective proxy inspection");
         if (baseUri == null) {
             return new ProxyInspection(false, Proxy.NO_PROXY);
         }
-        if (!isProxyActiveForBaseUri(baseUri, HttpRequestProxyPolicy.DEFAULT)) {
+        if (!isProxyActiveForBaseUri(baseUri, HttpRequestProxyPolicy.DEFAULT, resolvedProxy)) {
             return new ProxyInspection(true, Proxy.NO_PROXY);
         }
-        Proxy proxy = settings().isSystemProxyMode() ? selectSystemProxy(baseUri) : createManualProxy();
-        return new ProxyInspection(true, proxy == null ? Proxy.NO_PROXY : proxy);
+        Proxy selected = resolvedProxy.systemMode() ? selectSystemProxy(baseUri) : createManualProxy(resolvedProxy);
+        return new ProxyInspection(true, selected == null ? Proxy.NO_PROXY : selected);
     }
 
-    public static boolean isProxyActiveForUrl(String url, HttpRequestProxyPolicy proxyPolicy) {
+    public static boolean isProxyActiveForUrl(String url, HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
         String baseUri = extractBaseUriSafely(url, "proxy check");
         if (baseUri == null) {
             return false;
         }
 
-        return isProxyActiveForBaseUri(baseUri, proxyPolicy);
+        return isProxyActiveForBaseUri(baseUri, proxyPolicy, resolveProxy(proxy));
     }
 
-    private static boolean isProxyActiveForBaseUri(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
+    private static boolean isProxyActiveForBaseUri(String baseUri, HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
         try {
-            return resolveProxyActiveForBaseUri(baseUri, proxyPolicy);
+            return resolveProxyActiveForBaseUri(baseUri, proxyPolicy, proxy);
         } catch (Exception e) {
             log.warn("Failed to resolve proxy activity for {}, treating proxy as inactive", baseUri, e);
             return false;
         }
     }
 
-    private static boolean resolveProxyActiveForBaseUri(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
+    private static boolean resolveProxyActiveForBaseUri(String baseUri,
+                                                        HttpRequestProxyPolicy proxyPolicy,
+                                                        ProxyConfig proxy) {
         HttpRequestProxyPolicy resolvedProxyPolicy = HttpRequestProxyPolicy.normalize(proxyPolicy);
-        if (resolvedProxyPolicy == HttpRequestProxyPolicy.NO_PROXY || !isProxyEnabledForPolicy(resolvedProxyPolicy)) {
+        if (proxy.unavailable()
+                || resolvedProxyPolicy == HttpRequestProxyPolicy.NO_PROXY
+                || !isProxyEnabledForPolicy(resolvedProxyPolicy, proxy)) {
             return false;
         }
-        if (!settings().isSystemProxyMode()) {
-            return createManualProxy() != null;
+        if (!proxy.systemMode()) {
+            return createManualProxy(proxy) != null;
         }
 
-        Proxy proxy = selectSystemProxy(baseUri);
-        return !isDirectProxy(proxy);
+        return !isDirectProxy(selectSystemProxy(baseUri));
     }
 
     private static String describeProxy(Proxy proxy) {
@@ -631,9 +695,11 @@ public class OkHttpClientManager {
         return GLOBAL_COOKIE_MANAGER;
     }
 
-    private static SSLConfigurationUtil.SSLVerificationMode resolveSslVerificationMode(String baseUri, HttpRequestProxyPolicy proxyPolicy) {
-        boolean proxySslDisabled = isProxyActiveForBaseUri(baseUri, proxyPolicy)
-                && settings().isProxySslVerificationDisabled();
+    private static SSLConfigurationUtil.SSLVerificationMode resolveSslVerificationMode(String baseUri,
+                                                                                       HttpRequestProxyPolicy proxyPolicy,
+                                                                                       ProxyConfig proxy) {
+        boolean proxySslDisabled = isProxyActiveForBaseUri(baseUri, proxyPolicy, proxy)
+                && proxy.sslVerificationDisabled();
         if (settings().isRequestSslVerificationDisabled() || proxySslDisabled) {
             return SSLConfigurationUtil.SSLVerificationMode.LENIENT;
         }
@@ -647,11 +713,6 @@ public class OkHttpClientManager {
 
     private static boolean isSecureScheme(String scheme) {
         return "https".equalsIgnoreCase(scheme) || "wss".equalsIgnoreCase(scheme);
-    }
-
-    private static String normalizedProxyHost() {
-        String proxyHost = settings().getProxyHost();
-        return proxyHost == null ? "" : proxyHost.trim();
     }
 
     private static URI tryParseUri(String value, String context) {
@@ -685,11 +746,35 @@ public class OkHttpClientManager {
         return proxy == null || proxy == Proxy.NO_PROXY || proxy.type() == Proxy.Type.DIRECT;
     }
 
-    private static boolean isProxyEnabledForPolicy(HttpRequestProxyPolicy proxyPolicy) {
-        return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY || settings().isProxyEnabled();
+    private static boolean isProxyEnabledForPolicy(HttpRequestProxyPolicy proxyPolicy, ProxyConfig proxy) {
+        return proxyPolicy == HttpRequestProxyPolicy.USE_PROXY || proxy.enabled();
+    }
+
+    private static ProxyConfig resolveProxy(ProxyConfig proxy) {
+        return proxy != null ? proxy : ProxyConfig.current();
     }
 
     private static HttpRuntimeSettings settings() {
         return HttpRuntimeSettingsProvider.get();
+    }
+
+    /**
+     * SOCKS credentials go through the JVM-wide {@link java.net.Authenticator}, which OkHttp consults during connect
+     * and which can only see thread-local settings. Every other proxy value is fixed on the client builder.
+     */
+    private static boolean needsConnectTimeSocksCredentials(ProxyConfig proxy) {
+        return !proxy.unavailable() && proxy.hasUsername() && (proxy.systemMode() || proxy.socks());
+    }
+
+    /**
+     * Exposes this client's SOCKS credentials to the JVM authenticator while a call connects, so a proxy switch
+     * mid-call cannot hand the old endpoint someone else's credentials.
+     */
+    private record SocksCredentialsInterceptor(ProxyConfig proxy) implements Interceptor {
+        @Override
+        public Response intercept(Chain chain) throws IOException {
+            HttpRuntimeSettings pinned = proxy.overlay(HttpRuntimeSettingsProvider.get());
+            return HttpRuntimeSettingsProvider.callWithThreadOverrideChecked(pinned, () -> chain.proceed(chain.request()));
+        }
     }
 }

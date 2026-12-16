@@ -358,6 +358,7 @@ public class PerformanceRunPlanExecutor {
         environment.setName(safeSource.getName());
         environment.setActive(true);
         environment.setVariableList(toVariables(safeSource.getVariables()));
+        environment.setProxy(safeSource.getProxy() == null ? null : safeSource.getProxy().copy());
         return environment;
     }
 

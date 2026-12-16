@@ -1,8 +1,7 @@
 package com.laker.postman.http.runtime.okhttp;
 
 import com.laker.postman.http.runtime.config.HttpRequestRuntimeSettingsResolver;
-import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
-import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.model.HttpCapturePolicy;
 import com.laker.postman.http.runtime.model.HttpCaptureProfiles;
 import com.laker.postman.http.runtime.model.HttpExchangeKind;
@@ -548,26 +547,28 @@ public class OkHttpExchangeEventListener extends EventListener {
         String routeProxy = proxy == null ? "UNKNOWN" : proxy.type().name();
         HttpRequestProxyPolicy requestPolicy = HttpRequestProxyPolicy.normalize(
                 preparedRequest == null ? null : preparedRequest.proxyPolicy);
-        try {
-            HttpRuntimeSettings settings = HttpRuntimeSettingsProvider.get();
-            boolean appProxyEnabled = settings.isProxyEnabled();
-            boolean systemProxyMode = settings.isSystemProxyMode();
-            boolean manualProxyRequested = requestPolicy != HttpRequestProxyPolicy.NO_PROXY
-                    && !systemProxyMode
-                    && (requestPolicy == HttpRequestProxyPolicy.USE_PROXY || appProxyEnabled);
-            String manualProxyType = "NOT_USED";
-            if (manualProxyRequested) {
-                manualProxyType = HttpRuntimeSettings.PROXY_TYPE_SOCKS.equalsIgnoreCase(settings.getProxyType())
-                        ? "SOCKS" : "HTTP";
-            }
-            log.warn("SOCKS_PROTOCOL_MISMATCH requestPolicy={} appProxyEnabled={} appProxyMode={} "
-                            + "manualProxyType={} routeProxy={}",
-                    requestPolicy, appProxyEnabled, systemProxyMode ? "SYSTEM" : "MANUAL",
-                    manualProxyType, routeProxy);
-        } catch (RuntimeException ignored) {
+        ProxyConfig proxyConfig = preparedRequest == null ? null : PreparedRequest.proxyConfigOf(preparedRequest);
+        if (proxyConfig == null) {
+            proxyConfig = ProxyConfig.current();
+        }
+        if (proxyConfig.unavailable()) {
             log.warn("SOCKS_PROTOCOL_MISMATCH requestPolicy={} routeProxy={} proxySettings=unavailable",
                     requestPolicy, routeProxy);
+            return;
         }
+        boolean appProxyEnabled = proxyConfig.enabled();
+        boolean systemProxyMode = proxyConfig.systemMode();
+        boolean manualProxyRequested = requestPolicy != HttpRequestProxyPolicy.NO_PROXY
+                && !systemProxyMode
+                && (requestPolicy == HttpRequestProxyPolicy.USE_PROXY || appProxyEnabled);
+        String manualProxyType = "NOT_USED";
+        if (manualProxyRequested) {
+            manualProxyType = proxyConfig.socks() ? "SOCKS" : "HTTP";
+        }
+        log.warn("SOCKS_PROTOCOL_MISMATCH requestPolicy={} appProxyEnabled={} appProxyMode={} "
+                        + "manualProxyType={} routeProxy={}",
+                requestPolicy, appProxyEnabled, systemProxyMode ? "SYSTEM" : "MANUAL",
+                manualProxyType, routeProxy);
     }
 
     private HttpRouteAttempt completeRouteAttemptLocked(InetSocketAddress address,

@@ -18,6 +18,10 @@ public class Environment {
     private String name;
     private List<Variable> variableList = new ArrayList<>();
     private boolean active = false;
+    /**
+     * 环境级代理覆盖；为空表示跟随全局代理设置。
+     */
+    private EnvironmentProxySettings proxy;
 
     public Environment() {
     }

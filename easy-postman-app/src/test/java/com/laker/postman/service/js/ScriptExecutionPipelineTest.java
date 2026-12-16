@@ -1,5 +1,6 @@
 package com.laker.postman.service.js;
 
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.model.Environment;
 import com.laker.postman.http.runtime.model.HttpResponse;
 import com.laker.postman.http.runtime.model.PreparedRequest;
@@ -139,6 +140,33 @@ public class ScriptExecutionPipelineTest {
         assertTrue(postResult.isSuccess());
         assertEquals(postResult.getTestResults().size(), 1);
         assertTrue(postResult.getTestResults().get(0).passed);
+    }
+
+    @Test
+    public void shouldKeepTransportProxyOutOfScriptRequestBindings() {
+        PreparedRequest request = new PreparedRequest();
+        request.method = "GET";
+        PreparedRequest.setProxyConfig(request, ProxyConfig.builder().enabled(true).build());
+        ScriptExecutionPipeline pipeline = ScriptExecutionPipeline.builder()
+                .request(request)
+                .postScript("""
+                        pm.test('request bindings expose request data only', function () {
+                            pm.expect(request.method).to.eql('GET');
+                            pm.expect(typeof request.proxyConfig).to.eql('undefined');
+                            pm.expect(typeof pm.request.raw.proxyConfig).to.eql('undefined');
+                            pm.expect(typeof request.proxyConfigOf).to.eql('undefined');
+                        });
+                        """)
+                .build();
+        HttpResponse response = new HttpResponse();
+        response.code = 200;
+        response.headers = new java.util.LinkedHashMap<>();
+
+        ScriptExecutionResult result = pipeline.executePostScript(response);
+
+        assertTrue(result.isSuccess());
+        assertEquals(result.getTestResults().size(), 1);
+        assertTrue(result.getTestResults().get(0).passed, result.getTestResults().get(0).message);
     }
 
     @Test

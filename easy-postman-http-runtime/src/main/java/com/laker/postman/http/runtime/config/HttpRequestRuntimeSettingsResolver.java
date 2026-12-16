@@ -46,10 +46,16 @@ public class HttpRequestRuntimeSettingsResolver {
     }
 
     public static boolean isProxySslVerificationForcedDisabled(String url, HttpRequestProxyPolicy proxyPolicy) {
-        if (!settings().isProxySslVerificationDisabled()) {
+        return isProxySslVerificationForcedDisabled(url, proxyPolicy, ProxyConfig.current());
+    }
+
+    public static boolean isProxySslVerificationForcedDisabled(String url,
+                                                               HttpRequestProxyPolicy proxyPolicy,
+                                                               ProxyConfig proxy) {
+        if (proxy == null || !proxy.sslVerificationDisabled()) {
             return false;
         }
-        return OkHttpClientManager.isProxyActiveForUrl(url, proxyPolicy);
+        return OkHttpClientManager.isProxyActiveForUrl(url, proxyPolicy, proxy);
     }
 
     public static String resolveHttpVersion(HttpRequestItem item) {

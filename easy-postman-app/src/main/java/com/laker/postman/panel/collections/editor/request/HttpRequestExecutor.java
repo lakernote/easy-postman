@@ -9,6 +9,7 @@ import com.laker.postman.script.model.TestResult;
 import com.laker.postman.panel.collections.editor.request.sub.ResponsePanel;
 import com.laker.postman.panel.sidebar.ConsolePanel;
 import com.laker.postman.http.runtime.error.NetworkErrorMessageResolver;
+import com.laker.postman.http.runtime.error.ProxyConfigurationException;
 import com.laker.postman.http.runtime.redirect.HttpRedirectExecutor;
 import com.laker.postman.http.runtime.sse.SseResponseCallback;
 import com.laker.postman.service.js.ScriptExecutionPipeline;
@@ -142,7 +143,9 @@ final class HttpRequestExecutor {
                     }
                 } catch (Exception ex) {
                     String logMessage = NetworkErrorMessageResolver.toLogMessage(ex);
-                    if (ex instanceof java.net.UnknownHostException) {
+                    if (ex instanceof ProxyConfigurationException) {
+                        log.warn("Proxy configuration blocked HTTP request: {} {} - {}", req.method, req.url, logMessage);
+                    } else if (ex instanceof java.net.UnknownHostException) {
                         log.error("Error executing HTTP request: {} {} - {}", req.method, req.url, logMessage);
                     } else {
                         log.error("Error executing HTTP request: {} {} - {}", req.method, req.url, logMessage, ex);

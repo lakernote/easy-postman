@@ -1,6 +1,7 @@
 package com.laker.postman.functional.execution;
 
 import com.laker.postman.functional.model.AssertionResult;
+import com.laker.postman.http.runtime.error.ProxyConfigurationException;
 import com.laker.postman.functional.model.RunnerRowData;
 import com.laker.postman.http.request.PreparedRequestFactory;
 import com.laker.postman.http.runtime.model.HttpCaptureProfile;
@@ -201,7 +202,11 @@ public final class FunctionalRequestExecutor {
                     assertion = postResult.allTestsPassed() ? AssertionResult.PASS : AssertionResult.FAIL;
                 }
             } catch (Exception ex) {
-                log.error("请求执行失败", ex);
+                if (ex instanceof ProxyConfigurationException) {
+                    log.warn("请求被代理配置阻止: {}", ex.getMessage());
+                } else {
+                    log.error("请求执行失败", ex);
+                }
                 if (requestErrorConsumer != null) {
                     requestErrorConsumer.accept(ex.getMessage());
                 }

@@ -7,6 +7,7 @@ import com.laker.postman.request.model.HttpFormUrlencoded;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.HttpRequestProxyPolicy;
 import com.laker.postman.request.model.TransportAuth;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.interaction.DownloadProgressSinkFactory;
 import com.laker.postman.http.runtime.interaction.ResponseSizeLimitWarningSink;
 import com.laker.postman.http.runtime.observation.HttpLifecycleLogSink;
@@ -36,7 +37,9 @@ public class PreparedRequest {
     public boolean isMultipart;
     public boolean followRedirects = true; // 默认自动重定向
     public boolean cookieJarEnabled = true; // 默认启用 Cookie Jar
-    public HttpRequestProxyPolicy proxyPolicy = HttpRequestProxyPolicy.DEFAULT; // 默认跟随全局代理设置
+    public HttpRequestProxyPolicy proxyPolicy = HttpRequestProxyPolicy.DEFAULT; // 默认跟随环境/全局代理设置
+    // Keep transport-only state out of the request instance members exposed to scripts.
+    private transient ProxyConfig proxyConfig;
     public boolean sslVerificationEnabled = false; // 默认禁用 SSL 校验
     public String httpVersion = HttpRequestItem.HTTP_VERSION_AUTO; // HTTP 协议偏好
     public int requestTimeoutMs = 0; // 0 表示不超时
@@ -68,6 +71,14 @@ public class PreparedRequest {
     public boolean sentRequestBodyReplayable; // 实际请求体快照是否完整且可用于 cURL 复现
     public transient volatile HttpEventInfo exchangeEventInfo; // 运行期事件信息，仅供 SSE/WS 异步回调读取，不参与持久化
 
+    public static ProxyConfig proxyConfigOf(PreparedRequest request) {
+        return request.proxyConfig;
+    }
+
+    public static void setProxyConfig(PreparedRequest request, ProxyConfig proxyConfig) {
+        request.proxyConfig = proxyConfig;
+    }
+
     /**
      * 创建当前对象的浅拷贝
      * 注意：List 和 Map 对象本身不会被深拷贝，只是引用复制
@@ -91,6 +102,7 @@ public class PreparedRequest {
         copy.followRedirects = this.followRedirects;
         copy.cookieJarEnabled = this.cookieJarEnabled;
         copy.proxyPolicy = this.proxyPolicy;
+        copy.proxyConfig = this.proxyConfig;
         copy.sslVerificationEnabled = this.sslVerificationEnabled;
         copy.httpVersion = this.httpVersion;
         copy.requestTimeoutMs = this.requestTimeoutMs;
@@ -134,6 +146,7 @@ public class PreparedRequest {
         this.pathVariablesList = null;
         this.paramsList = null;   // 渲染时不显示
         this.exchangeEventInfo = null;
+        this.proxyConfig = null; // 历史记录不保留代理凭据
         // isMultipart, followRedirects 和采集开关是基本类型，不占主要内存
     }
 

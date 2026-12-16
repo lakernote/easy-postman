@@ -1,5 +1,6 @@
 package com.laker.postman.performance.core.run;
 
+import com.laker.postman.model.EnvironmentProxySettings;
 import com.laker.postman.performance.core.config.CsvDataSetData;
 import com.laker.postman.performance.core.model.NodeType;
 import com.laker.postman.performance.core.plan.PerformanceCorePlanDocument;
@@ -19,6 +20,52 @@ import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
 public class PerformanceRunPlanJsonStorageTest {
+
+    @Test
+    public void shouldRoundTripEnvironmentProxyOverride() throws Exception {
+        EnvironmentProxySettings proxy = new EnvironmentProxySettings();
+        proxy.setMode(EnvironmentProxySettings.MODE_MANUAL);
+        proxy.setType(EnvironmentProxySettings.TYPE_SOCKS);
+        proxy.setHost("{{proxyHost}}");
+        proxy.setPort("1080");
+        proxy.setUsername("user");
+        proxy.setPassword("secret");
+        proxy.setSslVerificationDisabled(true);
+        PerformanceCorePlanDocument document = runDocument();
+        PerformanceRunPlan plan = PerformanceRunPlan.builder()
+                .environment(new PerformanceRunEnvironment("env-uat", "UAT", List.of(), proxy))
+                .testPlan(document)
+                .assets(PerformanceRunPlanAssetScanner.scan(document))
+                .build();
+        PerformanceRunPlanJsonStorage storage = new PerformanceRunPlanJsonStorage();
+
+        EnvironmentProxySettings loaded = storage.fromJson(storage.toJson(plan)).getEnvironment().getProxy();
+
+        assertNotNull(loaded);
+        assertEquals(loaded.getMode(), EnvironmentProxySettings.MODE_MANUAL);
+        assertEquals(loaded.getType(), EnvironmentProxySettings.TYPE_SOCKS);
+        assertEquals(loaded.getHost(), "{{proxyHost}}");
+        assertEquals(loaded.getPort(), "1080");
+        assertEquals(loaded.getUsername(), "user");
+        assertEquals(loaded.getPassword(), "secret");
+        assertTrue(loaded.isSslVerificationDisabled());
+    }
+
+    @Test
+    public void shouldOmitProxyWhenEnvironmentInheritsGlobalProxy() throws Exception {
+        PerformanceCorePlanDocument document = runDocument();
+        PerformanceRunPlan plan = PerformanceRunPlan.builder()
+                .environment(new PerformanceRunEnvironment("env-dev", "Dev", List.of()))
+                .testPlan(document)
+                .assets(PerformanceRunPlanAssetScanner.scan(document))
+                .build();
+        PerformanceRunPlanJsonStorage storage = new PerformanceRunPlanJsonStorage();
+
+        String json = storage.toJson(plan);
+
+        assertFalse(json.contains("\"proxy\""));
+        assertEquals(storage.fromJson(json).getEnvironment().getProxy(), null);
+    }
 
     @Test
     public void shouldRoundTripExecutableRunPlanEnvelopeWithRuntimeSemantics() throws Exception {

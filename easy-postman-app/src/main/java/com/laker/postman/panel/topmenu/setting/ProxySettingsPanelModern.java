@@ -6,9 +6,13 @@ import com.laker.postman.common.component.setting.SettingsHintLabel;
 import com.laker.postman.common.constants.ModernColors;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettings;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
+import com.laker.postman.http.runtime.config.ProxyConfig;
 import com.laker.postman.http.runtime.config.ProxyOverrideRuntimeSettings;
 import com.laker.postman.http.runtime.okhttp.OkHttpClientManager;
 import com.laker.postman.http.runtime.okhttp.ProxyConnectionChecker;
+import com.laker.postman.model.Environment;
+import com.laker.postman.model.EnvironmentProxySettings;
+import com.laker.postman.service.EnvironmentService;
 import com.laker.postman.service.setting.SettingManager;
 import com.laker.postman.util.FontsUtil;
 import com.laker.postman.util.I18nUtil;
@@ -73,6 +77,7 @@ public class ProxySettingsPanelModern extends ModernSettingsPanel {
                 proxyEnabledCheckBox,
                 I18nUtil.getMessage(MessageKeys.SETTINGS_PROXY_ENABLED_TOOLTIP)
         );
+        addEnvironmentOverrideHint(proxySection);
         proxySection.add(proxyEnabledRow);
         proxySection.add(createVerticalSpace(FIELD_SPACING));
         proxyModeComboBox = new JComboBox<>(new String[]{
@@ -234,17 +239,16 @@ public class ProxySettingsPanelModern extends ModernSettingsPanel {
         boolean manualMode = SettingManager.isManualProxyModeValue(getSelectedProxyMode());
         boolean authEnabled = proxyAuthCheckBox.isSelected();
         try {
-            SettingManager.setProxyEnabled(proxyEnabled);
-            SettingManager.setProxyMode(getSelectedProxyMode());
-            if (proxyEnabled && manualMode) {
-                SettingManager.setProxyType((String) proxyTypeComboBox.getSelectedItem());
-                SettingManager.setProxyHost(getTrimmedText(proxyHostField));
-                SettingManager.setProxyPort(Integer.parseInt(getTrimmedText(proxyPortField)));
-            }
-            SettingManager.setProxyUsername(authEnabled ? getTrimmedText(proxyUsernameField) : "");
-            SettingManager.setProxyPassword(authEnabled ? new String(proxyPasswordField.getPassword()) : "");
-            SettingManager.setProxySslVerificationDisabled(sslVerificationDisabledCheckBox.isSelected());
-            OkHttpClientManager.clearClientCache();
+            SettingManager.saveProxySettings(ProxyConfig.builder()
+                    .enabled(proxyEnabled)
+                    .systemMode(!manualMode)
+                    .type((String) proxyTypeComboBox.getSelectedItem())
+                    .host(getTrimmedText(proxyHostField))
+                    .port(ProxyConfig.parsePort(getTrimmedText(proxyPortField)))
+                    .username(authEnabled ? getTrimmedText(proxyUsernameField) : "")
+                    .password(authEnabled ? new String(proxyPasswordField.getPassword()) : "")
+                    .sslVerificationDisabled(sslVerificationDisabledCheckBox.isSelected())
+                    .build());
             trackProxyFormState();
             setHasUnsavedChanges(false);
 
@@ -397,6 +401,30 @@ public class ProxySettingsPanelModern extends ModernSettingsPanel {
         area.setAlignmentX(Component.LEFT_ALIGNMENT);
         area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         return area;
+    }
+
+    private void addEnvironmentOverrideHint(JPanel proxySection) {
+        Environment environment = EnvironmentService.getActiveEnvironment();
+        String mode = environment == null
+                ? EnvironmentProxySettings.MODE_INHERIT
+                : EnvironmentProxySettings.resolveMode(environment.getProxy());
+        if (EnvironmentProxySettings.MODE_INHERIT.equals(mode)) {
+            return;
+        }
+        String modeKey = switch (mode) {
+            case EnvironmentProxySettings.MODE_DISABLED -> MessageKeys.ENV_PROXY_MODE_DISABLED;
+            case EnvironmentProxySettings.MODE_SYSTEM -> MessageKeys.ENV_PROXY_MODE_SYSTEM;
+            default -> MessageKeys.ENV_PROXY_MODE_MANUAL;
+        };
+        SettingsHintLabel hint = new SettingsHintLabel(I18nUtil.getMessage(
+                MessageKeys.SETTINGS_PROXY_ENV_OVERRIDE_HINT,
+                environment.getName(),
+                I18nUtil.getMessage(modeKey)
+        ), SUBSECTION_DESCRIPTION_WIDTH);
+        hint.setAlignmentX(Component.LEFT_ALIGNMENT);
+        hint.setForeground(ModernColors.getWarning());
+        proxySection.add(hint);
+        proxySection.add(createVerticalSpace(FIELD_SPACING));
     }
 
     private JComponent createSubsectionHeader(String title, String description) {

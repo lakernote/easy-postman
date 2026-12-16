@@ -1100,7 +1100,7 @@ jobs:
 
   # ============================================================
   # 统一上传所有平台文件到 GitHub Release
-  # 使用 softprops/action-gh-release@v2，触发条件：release 事件
+  # 已发布的安装包由 GitHub 保留，Gitee 同步使用相同文件。
   # always() 保证即使部分构建失败也能上传成功的文件
   # ============================================================
   upload-to-github-release:
@@ -1134,7 +1134,7 @@ jobs:
             all-artifacts/*.deb
             all-artifacts/*.rpm
           fail_on_unmatched_files: false
-          overwrite_files: true
+          overwrite_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1180,73 +1180,66 @@ jobs:
   # ============================================================
   verify-gitee-assets:
     name: Verify Gitee Assets（校验 Gitee 附件大小）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.check-any-build-success.outputs.should_create_release == 'true'
-    needs: [ check-any-build-success, build-jar, build-windows-portable, build-windows-exe, build-macos-arm ]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'release' &&
+      needs.upload-to-github-release.result == 'success' &&
+      needs.check-any-build-success.outputs.should_create_release == 'true'
+    needs: [ get-version, check-any-build-success, upload-to-github-release, build-jar, build-windows-portable, build-windows-exe, build-macos-arm ]
     runs-on: ubuntu-latest
+    outputs:
+      jar: ${{ steps.validate.outputs.jar }}
+      windows_portable: ${{ steps.validate.outputs.windows_portable }}
+      windows_exe: ${{ steps.validate.outputs.windows_exe }}
+      macos_arm: ${{ steps.validate.outputs.macos_arm }}
 
     steps:
-      - name: Download standalone JAR artifact（下载独立 JAR 产物）
-        if: needs.build-jar.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Standalone-JAR
-          path: verify/jar
-
-      - name: Download Windows Portable artifact（下载 Windows 绿色版产物）
-        if: needs.build-windows-portable.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Windows-Portable
-          path: verify/windows-portable
-
-      - name: Download Windows EXE artifact（下载 Windows EXE 产物）
-        if: needs.build-windows-exe.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Windows-EXE
-          path: verify/windows-exe
-
-      - name: Download macOS ARM artifact（下载 macOS ARM 产物）
-        if: needs.build-macos-arm.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-macOS-ARM-DMG
-          path: verify/macos-arm
-
-      - name: Validate asset size（校验附件大小）
+      - name: Validate published asset sizes（校验已发布附件大小）
+        id: validate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ needs.get-version.outputs.version }}
+          JAR_RESULT: ${{ needs.build-jar.result }}
+          WINDOWS_PORTABLE_RESULT: ${{ needs.build-windows-portable.result }}
+          WINDOWS_EXE_RESULT: ${{ needs.build-windows-exe.result }}
+          MACOS_ARM_RESULT: ${{ needs.build-macos-arm.result }}
         run: |
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+
           validate_file() {
-            FILE="$1"
-            LABEL="$2"
-            if [ ! -f "$FILE" ]; then
-              echo "❌ Missing expected artifact for $LABEL: $FILE"
+            local output_name="$1"
+            local file_name="$2"
+            local file_size
+            if ! file_size=$(jq -er --arg file_name "$file_name" \
+                '.assets[] | select(.name == $file_name and .state == "uploaded" and .size > 0) | .size' <<< "$assets"); then
+              echo "❌ Missing published GitHub asset: $file_name" >&2
               exit 1
             fi
 
-            FILE_SIZE=$(stat -c%s "$FILE" 2>/dev/null || stat -f%z "$FILE")
-            FILE_SIZE_MB=$(echo "scale=2; $FILE_SIZE/1048576" | bc)
-            echo "📏 $LABEL: ${FILE_SIZE_MB} MB"
-
-            if [ "$FILE_SIZE" -gt 104857600 ]; then
-              echo "❌ $LABEL exceeds Gitee 100MB limit: ${FILE_SIZE_MB} MB"
+            echo "📏 $file_name: $file_size bytes"
+            if [ "$file_size" -gt 104857600 ]; then
+              echo "❌ $file_name exceeds the Gitee attachment limit" >&2
               exit 1
             fi
+            printf '%s=%s\n' "$output_name" "$file_name" >> "$GITHUB_OUTPUT"
           }
 
-          if [ "${{ needs.build-jar.result }}" = "success" ]; then
-            validate_file "$(find verify/jar -name '*.jar' | head -n 1)" "Standalone JAR"
+          if [ "$JAR_RESULT" == "success" ]; then
+            validate_file jar "easy-postman-${VERSION}.jar"
           fi
 
-          if [ "${{ needs.build-windows-portable.result }}" = "success" ]; then
-            validate_file "$(find verify/windows-portable -name '*-portable.zip' | head -n 1)" "Windows Portable"
+          if [ "$WINDOWS_PORTABLE_RESULT" == "success" ]; then
+            validate_file windows_portable "EasyPostman-${VERSION}-windows-x64-portable.zip"
           fi
 
-          if [ "${{ needs.build-windows-exe.result }}" = "success" ]; then
-            validate_file "$(find verify/windows-exe -name '*.exe' | head -n 1)" "Windows EXE"
+          if [ "$WINDOWS_EXE_RESULT" == "success" ]; then
+            validate_file windows_exe "EasyPostman-${VERSION}-windows-x64.exe"
           fi
 
-          if [ "${{ needs.build-macos-arm.result }}" = "success" ]; then
-            validate_file "$(find verify/macos-arm -name '*-macos-arm64.dmg' | head -n 1)" "macOS ARM"
+          if [ "$MACOS_ARM_RESULT" == "success" ]; then
+            validate_file macos_arm "EasyPostman-${VERSION}-macos-arm64.dmg"
           fi
 
   # ============================================================
@@ -1254,7 +1247,12 @@ jobs:
   # ============================================================
   create-gitee-release:
     name: Create Gitee Release（创建 Gitee Release）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.check-any-build-success.outputs.should_create_release == 'true'
+    if: >-
+      !cancelled() &&
+      github.event_name == 'release' &&
+      needs.get-version.result == 'success' &&
+      needs.check-any-build-success.outputs.should_create_release == 'true' &&
+      needs.verify-gitee-assets.result == 'success'
     needs: [ get-version, check-any-build-success, verify-gitee-assets ]
     runs-on: ubuntu-latest
     outputs:
@@ -1370,8 +1368,12 @@ jobs:
   # 跨平台 JAR 上传到 Gitee
   sync-jar-to-gitee:
     name: Upload Standalone JAR to Gitee（上传独立 JAR 到 Gitee）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.build-jar.result == 'success'
-    needs: [ create-gitee-release, build-jar ]
+    if: >-
+      !cancelled() &&
+      needs.create-gitee-release.result == 'success' &&
+      needs.verify-gitee-assets.result == 'success' &&
+      needs.verify-gitee-assets.outputs.jar != ''
+    needs: [ create-gitee-release, verify-gitee-assets ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -1379,25 +1381,28 @@ jobs:
       - name: Checkout（检出代码）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download standalone JAR artifact（下载独立 JAR 产物）
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Standalone-JAR
-          path: artifacts
-
       - name: Upload standalone JAR to Gitee（上传独立 JAR 到 Gitee）
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ needs.create-gitee-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.create-gitee-release.outputs.release_id }}
+          FILE_NAME: ${{ needs.verify-gitee-assets.outputs.jar }}
         run: |
-          RELEASE_ID="${{ needs.create-gitee-release.outputs.release_id }}"
-          FILE=$(find artifacts -name "*.jar" | head -n 1)
+          FILE="$RUNNER_TEMP/$FILE_NAME"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE_NAME" --output "$FILE"
           bash .github/scripts/upload-gitee-release-asset.sh "$RELEASE_ID" "$FILE"
 
   # Windows 绿色版上传到 Gitee
   sync-windows-portable-to-gitee:
     name: Upload Windows Portable to Gitee（上传 Windows 绿色版到 Gitee）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.build-windows-portable.result == 'success'
-    needs: [ create-gitee-release, build-windows-portable ]
+    if: >-
+      !cancelled() &&
+      needs.create-gitee-release.result == 'success' &&
+      needs.verify-gitee-assets.result == 'success' &&
+      needs.verify-gitee-assets.outputs.windows_portable != ''
+    needs: [ create-gitee-release, verify-gitee-assets ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -1405,25 +1410,28 @@ jobs:
       - name: Checkout（检出代码）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download Windows Portable artifact（下载 Windows 绿色版产物）
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Windows-Portable
-          path: artifacts
-
       - name: Upload Windows Portable to Gitee（上传 Windows 绿色版到 Gitee）
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ needs.create-gitee-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.create-gitee-release.outputs.release_id }}
+          FILE_NAME: ${{ needs.verify-gitee-assets.outputs.windows_portable }}
         run: |
-          RELEASE_ID="${{ needs.create-gitee-release.outputs.release_id }}"
-          FILE=$(find artifacts -name "*-portable.zip" | head -n 1)
+          FILE="$RUNNER_TEMP/$FILE_NAME"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE_NAME" --output "$FILE"
           bash .github/scripts/upload-gitee-release-asset.sh "$RELEASE_ID" "$FILE"
 
   # Windows EXE 上传到 Gitee
   sync-windows-exe-to-gitee:
     name: Upload Windows EXE to Gitee（上传 Windows EXE 到 Gitee）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.build-windows-exe.result == 'success'
-    needs: [ create-gitee-release, build-windows-exe ]
+    if: >-
+      !cancelled() &&
+      needs.create-gitee-release.result == 'success' &&
+      needs.verify-gitee-assets.result == 'success' &&
+      needs.verify-gitee-assets.outputs.windows_exe != ''
+    needs: [ create-gitee-release, verify-gitee-assets ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -1431,25 +1439,28 @@ jobs:
       - name: Checkout（检出代码）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download Windows EXE artifact（下载 Windows EXE 产物）
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-Windows-EXE
-          path: artifacts
-
       - name: Upload Windows EXE to Gitee（上传 Windows EXE 到 Gitee）
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ needs.create-gitee-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.create-gitee-release.outputs.release_id }}
+          FILE_NAME: ${{ needs.verify-gitee-assets.outputs.windows_exe }}
         run: |
-          RELEASE_ID="${{ needs.create-gitee-release.outputs.release_id }}"
-          FILE=$(find artifacts -name "*.exe" | head -n 1)
+          FILE="$RUNNER_TEMP/$FILE_NAME"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE_NAME" --output "$FILE"
           bash .github/scripts/upload-gitee-release-asset.sh "$RELEASE_ID" "$FILE"
 
   # macOS ARM 上传到 Gitee
   sync-macos-to-gitee:
     name: Upload macOS ARM to Gitee（上传 macOS ARM 到 Gitee）
-    if: (github.event_name != 'release' || startsWith(github.event.release.tag_name || '', 'v')) && github.event_name == 'release' && needs.build-macos-arm.result == 'success'
-    needs: [ create-gitee-release, build-macos-arm ]
+    if: >-
+      !cancelled() &&
+      needs.create-gitee-release.result == 'success' &&
+      needs.verify-gitee-assets.result == 'success' &&
+      needs.verify-gitee-assets.outputs.macos_arm != ''
+    needs: [ create-gitee-release, verify-gitee-assets ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -1457,18 +1468,17 @@ jobs:
       - name: Checkout（检出代码）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download macOS ARM artifact（下载 macOS ARM 产物）
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: EasyPostman-macOS-ARM-DMG
-          path: artifacts
-
       - name: Upload macOS ARM to Gitee（上传 macOS ARM 到 Gitee）
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ needs.create-gitee-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.create-gitee-release.outputs.release_id }}
+          FILE_NAME: ${{ needs.verify-gitee-assets.outputs.macos_arm }}
         run: |
-          RELEASE_ID="${{ needs.create-gitee-release.outputs.release_id }}"
-          FILE=$(find artifacts -name "*-macos-arm64.dmg" | head -n 1)
+          FILE="$RUNNER_TEMP/$FILE_NAME"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE_NAME" --output "$FILE"
           bash .github/scripts/upload-gitee-release-asset.sh "$RELEASE_ID" "$FILE"
 
   # 汇总结果

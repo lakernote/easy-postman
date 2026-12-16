@@ -8,10 +8,32 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
 public class JsContextPoolTest {
+
+    @Test
+    public void shouldHideMembersOfHostReflectionTypes() throws Exception {
+        JsContextPool pool = new JsContextPool(1);
+        JsContextPool.PooledContext borrowed = null;
+        try {
+            borrowed = pool.borrowContext(1000);
+            var context = borrowed.getContext();
+            ClassLoader loader = new ClassLoader("script-policy-fixture", null) {};
+
+            assertFalse(context.asValue(JsContextPoolTest.class).hasMember("getName"),
+                    "Class members should be hidden from scripts");
+            assertFalse(context.asValue(loader).hasMember("getName"),
+                    "ClassLoader members should be hidden from scripts");
+        } finally {
+            if (borrowed != null) {
+                pool.returnContext(borrowed);
+            }
+            pool.shutdown();
+        }
+    }
 
     @Test(description = "retiring a pool still releases borrowers already waiting for a context", timeOut = 3000)
     public void testRetiredPoolReleasesWaitingBorrowers() throws Exception {

@@ -40,6 +40,8 @@ public class JsContextPool {
 
     private static final HostAccess SCRIPT_HOST_ACCESS = HostAccess.newBuilder(HostAccess.ALL)
             .denyAccess(ProxyConfig.class)
+            .denyAccess(Class.class)
+            .denyAccess(ClassLoader.class)
             .build();
     private static final Engine ENGINE = Engine.newBuilder()
             .option("engine.WarnInterpreterOnly", "false")

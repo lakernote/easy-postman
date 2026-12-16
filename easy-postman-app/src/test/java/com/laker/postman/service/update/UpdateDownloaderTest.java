@@ -1,5 +1,6 @@
 package com.laker.postman.service.update;
 
+import com.laker.postman.platform.update.asset.UpdateAsset;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.SocketPolicy;
@@ -12,8 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -349,6 +350,27 @@ public class UpdateDownloaderTest {
 
             assertNull(downloaded);
             assertEquals(server.getRequestCount(), 1);
+            callback.assertTerminal(0, 1, 0);
+            assertDirectoryEventuallyEmpty();
+        }
+    }
+
+    @Test
+    public void shouldRejectFallbackNotMatchingItsOwnSha256WhenPrimaryHasNoDigest() throws Exception {
+        try (MockWebServer primary = new MockWebServer(); MockWebServer fallback = new MockWebServer()) {
+            primary.enqueue(new MockResponse().setResponseCode(404));
+            fallback.enqueue(new MockResponse().setBody("tampered"));
+            RecordingCallback callback = new RecordingCallback();
+            String expectedSha256 = sha256("installer");
+
+            File downloaded = downloader.downloadAssetAsync(
+                    new UpdateAsset(primary.url("/EasyPostman.dmg").toString(), null),
+                    () -> new UpdateAsset(fallback.url("/EasyPostman.dmg").toString(), expectedSha256),
+                    callback).get(10, TimeUnit.SECONDS);
+
+            assertNull(downloaded);
+            assertEquals(primary.getRequestCount(), 1);
+            assertEquals(fallback.getRequestCount(), 1);
             callback.assertTerminal(0, 1, 0);
             assertDirectoryEventuallyEmpty();
         }

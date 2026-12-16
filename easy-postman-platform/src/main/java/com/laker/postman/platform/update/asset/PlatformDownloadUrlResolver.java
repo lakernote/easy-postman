@@ -1,6 +1,7 @@
 package com.laker.postman.platform.update.asset;
 
 import cn.hutool.json.JSONArray;
+import com.laker.postman.platform.update.source.GitHubUpdateSource;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
@@ -28,6 +29,16 @@ public class PlatformDownloadUrlResolver {
      */
     public String resolveDownloadUrl(JSONArray assets) {
         return resolvePlatformInstallerUrl(assets);
+    }
+
+    public UpdateAsset resolveAsset(JSONArray assets, String sourceName) {
+        String downloadUrl = resolveDownloadUrl(assets);
+        if (downloadUrl == null) {
+            return null;
+        }
+        String sha256 = GitHubUpdateSource.NAME.equalsIgnoreCase(sourceName)
+                ? assetFinder.findSha256(assets, downloadUrl) : null;
+        return new UpdateAsset(downloadUrl, sha256);
     }
 
     /**

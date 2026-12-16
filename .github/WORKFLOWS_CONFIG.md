@@ -10,8 +10,6 @@
 .github/
 ├── workflows/                          # GitHub Actions 工作流
 │   ├── pr-check.yml                   # PR 自动检查
-│   ├── welcome.yml                    # 欢迎新贡献者
-│   ├── auto-label.yml                 # 自动标签
 │   ├── sync-labels.yml                # 同步标签定义
 │   ├── release.yml                    # 发布构建（多平台）
 │   ├── winget.yml                     # WinGet 清单提交
@@ -56,34 +54,7 @@
 
 ---
 
-### 2. 欢迎新贡献者 (`welcome.yml`)
-
-**触发时机**: 当有新的 Issue 或 PR 被创建时
-
-**功能**:
-- 🎉 自动欢迎首次贡献者
-- 📖 提供文档和讨论区链接
-- 💡 给出下一步行动建议
-
-**作用**: 让新贡献者感到受欢迎，提高社区友好度
-
----
-
-### 3. 自动标签 (`auto-label.yml`)
-
-**触发时机**: 当 Issue 或 PR 被创建或编辑时
-
-**智能识别**:
-- 🏷️ 从标题和内容中识别问题类型（bug、feature、question）
-- 🧩 识别相关组件（ui、api、performance、workspace 等）
-- 💻 识别操作系统（Windows、macOS、Linux）
-- 🌐 识别语言（中文、英文）
-
-**作用**: 自动分类问题，方便管理和查找
-
----
-
-### 4. 同步标签 (`sync-labels.yml`)
+### 2. 同步标签 (`sync-labels.yml`)
 
 **触发时机**: 当 `.github/labels.json` 文件更新时，或手动触发
 
@@ -96,7 +67,7 @@
 
 ---
 
-### 5. 发布构建 (`release.yml`)
+### 3. 发布构建 (`release.yml`)
 
 **触发时机**: 当创建新的 Release 时，或手动触发
 
@@ -118,7 +89,7 @@
 
 ---
 
-### 6. 代码安全分析 (`codeql-analysis.yml`)
+### 4. 代码安全分析 (`codeql-analysis.yml`)
 
 **触发时机**: 
 - 推送到 master 分支时
@@ -135,7 +106,7 @@
 
 ---
 
-### 7. WinGet 清单提交 (`winget.yml`)
+### 5. WinGet 清单提交 (`winget.yml`)
 
 **触发时机**:
 - 仅支持手动触发，适合按需把稳定版同步到 WinGet
@@ -366,7 +337,7 @@
 ### 对于维护者
 
 1. **管理 Issues**:
-   - 自动标签会协助分类
+   - Issue 表单会添加 Bug、功能请求或使用咨询的类型标签
    - 使用标签筛选和管理
    - 及时回复和处理
 
@@ -387,8 +358,6 @@
 
 ### 自动化程度提升
 - ✅ PR 自动构建和测试
-- ✅ 自动标签分类
-- ✅ 自动欢迎新贡献者
 
 ### 贡献体验改善
 - ✅ 清晰的贡献指南

@@ -3,6 +3,7 @@ package com.laker.postman.service.update;
 import com.laker.postman.ioc.BeanFactory;
 import com.laker.postman.panel.lifecycle.AppExitCoordinator;
 import com.laker.postman.platform.update.WindowsRegistryChecker;
+import com.laker.postman.platform.update.asset.UpdateAsset;
 import com.laker.postman.util.I18nUtil;
 import com.laker.postman.util.MessageKeys;
 import lombok.extern.slf4j.Slf4j;
@@ -103,15 +104,26 @@ public class UpdateDownloader {
                                                  String expectedSha256,
                                                  Supplier<String> fallbackUrlSupplier,
                                                  DownloadProgressCallback callback) {
-        Objects.requireNonNull(downloadUrl, "downloadUrl");
         Objects.requireNonNull(fallbackUrlSupplier, "fallbackUrlSupplier");
+        return downloadAssetAsync(new UpdateAsset(downloadUrl, expectedSha256), () -> {
+            String fallbackUrl = fallbackUrlSupplier.get();
+            return fallbackUrl == null ? null : new UpdateAsset(fallbackUrl, expectedSha256);
+        }, callback);
+    }
+
+    public CompletableFuture<File> downloadAssetAsync(UpdateAsset primaryAsset,
+                                                      Supplier<UpdateAsset> fallbackAssetSupplier,
+                                                      DownloadProgressCallback callback) {
+        Objects.requireNonNull(primaryAsset, "primaryAsset");
+        Objects.requireNonNull(primaryAsset.downloadUrl(), "downloadUrl");
+        Objects.requireNonNull(fallbackAssetSupplier, "fallbackAssetSupplier");
         Objects.requireNonNull(callback, "callback");
 
-        Task task = new Task(callback, expectedSha256);
+        Task task = new Task(callback);
         if (!activeTask.compareAndSet(null, task)) {
             throw new DownloadInProgressException();
         }
-        Thread worker = new Thread(() -> run(task, downloadUrl, fallbackUrlSupplier), "UpdateDownloader");
+        Thread worker = new Thread(() -> run(task, primaryAsset, fallbackAssetSupplier), "UpdateDownloader");
         worker.setDaemon(true);
         worker.start();
         return task.future;
@@ -124,11 +136,11 @@ public class UpdateDownloader {
         }
     }
 
-    private void run(Task task, String primaryUrl, Supplier<String> fallbackUrlSupplier) {
+    private void run(Task task, UpdateAsset primaryAsset, Supplier<UpdateAsset> fallbackAssetSupplier) {
         File file = null;
         String error = null;
         try {
-            file = downloadWithFallback(task, primaryUrl, fallbackUrlSupplier);
+            file = downloadWithFallback(task, primaryAsset, fallbackAssetSupplier);
         } catch (CancelledException ignored) {
             // cancel() already delivered the terminal callback
         } catch (DownloadFailedException ex) {
@@ -155,11 +167,11 @@ public class UpdateDownloader {
         task.future.complete(file);
     }
 
-    private File downloadWithFallback(Task task, String primaryUrl, Supplier<String> fallbackUrlSupplier)
+    private File downloadWithFallback(Task task, UpdateAsset primaryAsset, Supplier<UpdateAsset> fallbackAssetSupplier)
             throws DownloadFailedException {
         List<IOException> failures = new ArrayList<>();
         try {
-            return downloadWithRetry(task, "primary", primaryUrl);
+            return downloadWithRetry(task, "primary", primaryAsset);
         } catch (LocalFileException ex) {
             throw new DownloadFailedException(List.of(ex));
         } catch (IOException ex) {
@@ -167,15 +179,16 @@ public class UpdateDownloader {
             log.warn("Download failed from primary source: {}", ex.getMessage());
         }
 
-        String fallbackUrl = resolveFallbackUrl(fallbackUrlSupplier);
+        UpdateAsset fallbackAsset = resolveFallbackAsset(fallbackAssetSupplier);
         task.checkCancelled();
-        if (fallbackUrl == null || fallbackUrl.isBlank() || fallbackUrl.equals(primaryUrl)) {
+        String fallbackUrl = fallbackAsset == null ? null : fallbackAsset.downloadUrl();
+        if (fallbackUrl == null || fallbackUrl.isBlank() || fallbackUrl.equals(primaryAsset.downloadUrl())) {
             throw new DownloadFailedException(failures);
         }
 
         task.progress(0, 0, 0, 0);
         try {
-            return downloadWithRetry(task, "fallback", fallbackUrl);
+            return downloadWithRetry(task, "fallback", fallbackAsset);
         } catch (IOException ex) {
             failures.add(ex);
             log.warn("Download failed from fallback source: {}", ex.getMessage());
@@ -183,23 +196,22 @@ public class UpdateDownloader {
         }
     }
 
-    private String resolveFallbackUrl(Supplier<String> fallbackUrlSupplier) {
+    private UpdateAsset resolveFallbackAsset(Supplier<UpdateAsset> fallbackAssetSupplier) {
         try {
-            String url = fallbackUrlSupplier.get();
-            log.info("Fallback download URL: {}", url);
-            return url;
+            return fallbackAssetSupplier.get();
         } catch (RuntimeException ex) {
             log.warn("Failed to resolve fallback download URL: {}", ex.getMessage());
             return null;
         }
     }
 
-    private File downloadWithRetry(Task task, String sourceName, String url) throws IOException {
+    private File downloadWithRetry(Task task, String sourceName, UpdateAsset asset) throws IOException {
+        String url = asset.downloadUrl();
         for (int attempt = 1; ; attempt++) {
             task.checkCancelled();
             log.info("Downloading update from {} source ({}/{}): {}", sourceName, attempt, MAX_ATTEMPTS_PER_SOURCE, url);
             try {
-                return downloadOnce(task, url);
+                return downloadOnce(task, url, asset.sha256());
             } catch (IOException ex) {
                 task.checkCancelled();
                 if (attempt >= MAX_ATTEMPTS_PER_SOURCE || !isRetryable(ex)) {
@@ -212,7 +224,7 @@ public class UpdateDownloader {
         }
     }
 
-    private File downloadOnce(Task task, String downloadUrl) throws IOException {
+    private File downloadOnce(Task task, String downloadUrl, String expectedSha256) throws IOException {
         URL url = new URL(downloadUrl);
         URLConnection opened = url.openConnection();
         if (!(opened instanceof HttpURLConnection connection)) {
@@ -237,7 +249,7 @@ public class UpdateDownloader {
             log.info("Starting download: {} bytes from {}", total, downloadUrl);
 
             partFile = createPartFile(fileNameOf(url));
-            MessageDigest digest = task.expectedSha256 == null ? null : sha256();
+            MessageDigest digest = expectedSha256 == null ? null : sha256();
             long downloaded;
             try (InputStream input = digest == null ? connection.getInputStream()
                     : new DigestInputStream(connection.getInputStream(), digest);
@@ -252,8 +264,8 @@ public class UpdateDownloader {
             }
             if (digest != null) {
                 String actual = HexFormat.of().formatHex(digest.digest());
-                if (!actual.equalsIgnoreCase(task.expectedSha256)) {
-                    throw new ChecksumMismatchException(task.expectedSha256, actual);
+                if (!actual.equalsIgnoreCase(expectedSha256)) {
+                    throw new ChecksumMismatchException(expectedSha256, actual);
                 }
             }
 
@@ -455,15 +467,13 @@ public class UpdateDownloader {
      */
     private final class Task {
         private final DownloadProgressCallback callback;
-        private final String expectedSha256;
         private final CompletableFuture<File> future = new CompletableFuture<>();
         private volatile HttpURLConnection connection;
         private volatile boolean cancelled;
         private boolean finished;
 
-        private Task(DownloadProgressCallback callback, String expectedSha256) {
+        private Task(DownloadProgressCallback callback) {
             this.callback = callback;
-            this.expectedSha256 = expectedSha256;
         }
 
         private void cancel() {
@@ -529,9 +539,6 @@ public class UpdateDownloader {
     }
 
     /**
-     * Local disk failure; retrying or switching sources cannot help.
-     */
-    /**
      * The downloaded file is not the published installer. Not retried on the same URL.
      */
     private static final class ChecksumMismatchException extends IOException {
@@ -540,6 +547,9 @@ public class UpdateDownloader {
         }
     }
 
+    /**
+     * Local disk failure; retrying or switching sources cannot help.
+     */
     private static final class LocalFileException extends IOException {
         private LocalFileException(IOException cause) {
             super(cause.getMessage(), cause);

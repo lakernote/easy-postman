@@ -8,9 +8,9 @@ import com.laker.postman.panel.update.AutoUpdateNotification;
 import com.laker.postman.panel.update.ModernProgressDialog;
 import com.laker.postman.panel.update.ModernUpdateDialog;
 import com.laker.postman.panel.update.NoAssetDialog;
-import com.laker.postman.platform.update.asset.AssetFinder;
 import com.laker.postman.platform.update.asset.FallbackDownloadUrlResolver;
 import com.laker.postman.platform.update.asset.PlatformDownloadUrlResolver;
+import com.laker.postman.platform.update.asset.UpdateAsset;
 import com.laker.postman.platform.update.source.UpdateSource;
 import com.laker.postman.platform.update.source.UpdateSourceSelector;
 import com.laker.postman.service.setting.SettingManager;
@@ -160,9 +160,10 @@ public class UpdateUiController {
         }
 
         // 获取平台特定的安装包下载链接
-        String installerUrl = downloadUrlResolver.resolveDownloadUrl(assets);
+        String primarySourceName = updateInfo.getReleaseInfo().getStr(UpdateSource.SOURCE_METADATA_KEY);
+        UpdateAsset installer = downloadUrlResolver.resolveAsset(assets, primarySourceName);
 
-        if (installerUrl == null) {
+        if (installer == null) {
             // 安装包暂不可用，用现代化对话框引导用户去 GitHub 手动下载
             log.warn("No installer URL found for current platform, showing NoAssetDialog");
             boolean goToGitHub = NoAssetDialog.show(
@@ -174,7 +175,7 @@ public class UpdateUiController {
         }
 
         // 直接开始全量更新
-        startAutomaticUpdate(updateInfo, installerUrl);
+        startAutomaticUpdate(updateInfo, installer, primarySourceName);
     }
 
     /**
@@ -191,14 +192,10 @@ public class UpdateUiController {
      * </p>
      *
      * @param updateInfo  更新发布信息
-     * @param downloadUrl 下载链接
+     * @param installer 安装包及其校验值
+     * @param primarySourceName 主更新源
      */
-    private void startAutomaticUpdate(UpdateInfo updateInfo, String downloadUrl) {
-        if (downloadUrl == null) {
-            NotificationCenter.showWarning(I18nUtil.getMessage(MessageKeys.UPDATE_NO_INSTALLER_FOUND));
-            return;
-        }
-
+    private void startAutomaticUpdate(UpdateInfo updateInfo, UpdateAsset installer, String primarySourceName) {
         ModernProgressDialog progressDialog = new ModernProgressDialog(
                 UiSingletonFactory.getInstance(MainFrame.class));
 
@@ -206,16 +203,11 @@ public class UpdateUiController {
         progressDialog.setOnCancelListener(downloader::cancel);
 
         // 2. 先在后台线程启动下载
-        String primarySourceName = updateInfo.getReleaseInfo() == null ? null
-                : updateInfo.getReleaseInfo().getStr(UpdateSource.SOURCE_METADATA_KEY);
-        JSONArray assets = updateInfo.getReleaseInfo() == null ? null
-                : updateInfo.getReleaseInfo().getJSONArray("assets");
-        String expectedSha256 = new AssetFinder().findSha256(assets, downloadUrl);
         try {
-            downloader.downloadAsync(
-                    downloadUrl,
-                    expectedSha256,
-                    () -> fallbackDownloadUrlResolver.resolve(updateInfo.getLatestVersion(), primarySourceName),
+            downloader.downloadAssetAsync(
+                    installer,
+                    () -> fallbackDownloadUrlResolver.resolveAsset(
+                            updateInfo.getLatestVersion(), primarySourceName, installer.sha256()),
                     new UpdateDownloader.DownloadProgressCallback() {
                         @Override
                         public void onProgress(int percentage, long downloaded, long total, double speed) {

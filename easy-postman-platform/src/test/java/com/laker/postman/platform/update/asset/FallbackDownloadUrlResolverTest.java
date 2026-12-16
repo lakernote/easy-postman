@@ -12,6 +12,8 @@ import static org.testng.Assert.assertNull;
 
 public class FallbackDownloadUrlResolverTest {
 
+    private static final String SHA256 = "594c1df272238a0b470ad0c7a74aa7151c65e2a957435dfefc135039f45cca75";
+
     private final String originalOsName = System.getProperty("os.name");
     private final String originalOsArch = System.getProperty("os.arch");
 
@@ -33,6 +35,32 @@ public class FallbackDownloadUrlResolverTest {
 
         assertEquals(result, "https://mirror.example/EasyPostman-6.3.1-macos-arm64.dmg");
         assertEquals(fallback.requestedTag, "v6.3.1");
+    }
+
+    @Test
+    public void shouldUseGitHubDigestWhenFallingBackFromGitee() {
+        useMacArm();
+        JSONObject release = release("v6.3.1", "EasyPostman-6.3.1-macos-arm64.dmg");
+        release.getJSONArray("assets").getJSONObject(0).set("digest", "sha256:" + SHA256);
+        UpdateSource fallback = new StubUpdateSource("GitHub", release);
+        FallbackDownloadUrlResolver resolver = new FallbackDownloadUrlResolver(new StubSourceSelector(fallback));
+
+        UpdateAsset asset = resolver.resolveAsset("v6.3.1", "Gitee", null);
+
+        assertEquals(asset, new UpdateAsset("https://mirror.example/EasyPostman-6.3.1-macos-arm64.dmg", SHA256));
+    }
+
+    @Test
+    public void shouldKeepGitHubDigestWhenFallingBackToGitee() {
+        useMacArm();
+        JSONObject release = release("v6.3.1", "EasyPostman-6.3.1-macos-arm64.dmg");
+        release.getJSONArray("assets").getJSONObject(0).set("digest", "sha256:" + "f".repeat(64));
+        UpdateSource fallback = new StubUpdateSource("Gitee", release);
+        FallbackDownloadUrlResolver resolver = new FallbackDownloadUrlResolver(new StubSourceSelector(fallback));
+
+        UpdateAsset asset = resolver.resolveAsset("v6.3.1", "GitHub", SHA256);
+
+        assertEquals(asset, new UpdateAsset("https://mirror.example/EasyPostman-6.3.1-macos-arm64.dmg", SHA256));
     }
 
     @Test
@@ -97,21 +125,27 @@ public class FallbackDownloadUrlResolverTest {
 
         @Override
         public UpdateSource getFallbackSource(String primarySourceName) {
-            return "GitHub".equalsIgnoreCase(primarySourceName) ? fallback : null;
+            return fallback;
         }
     }
 
     private static final class StubUpdateSource implements UpdateSource {
+        private final String name;
         private final JSONObject release;
         private String requestedTag;
 
         private StubUpdateSource(JSONObject release) {
+            this("Gitee", release);
+        }
+
+        private StubUpdateSource(String name, JSONObject release) {
+            this.name = name;
             this.release = release;
         }
 
         @Override
         public String getName() {
-            return "Fallback";
+            return name;
         }
 
         @Override

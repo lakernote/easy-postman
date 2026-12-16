@@ -31,6 +31,11 @@ public class FallbackDownloadUrlResolver {
      * @return 备用下载地址；备用源未知、尚未同步或没有当前平台附件时返回 {@code null}
      */
     public String resolve(String expectedVersion, String primarySourceName) {
+        UpdateAsset asset = resolveAsset(expectedVersion, primarySourceName, null);
+        return asset == null ? null : asset.downloadUrl();
+    }
+
+    public UpdateAsset resolveAsset(String expectedVersion, String primarySourceName, String primarySha256) {
         if (expectedVersion == null || expectedVersion.isBlank()) {
             return null;
         }
@@ -61,15 +66,16 @@ public class FallbackDownloadUrlResolver {
                 log.info("Fallback release {} has no assets", tagName);
                 return null;
             }
-            String downloadUrl = downloadUrlResolver.resolveDownloadUrl(assets);
-            if (downloadUrl == null) {
+            UpdateAsset asset = downloadUrlResolver.resolveAsset(assets, fallbackSource.getName());
+            if (asset == null) {
                 log.info("Fallback release {} has no installer for the current platform", tagName);
                 return null;
             }
 
             log.info("Resolved fallback download URL from {} for {}: {}",
-                    fallbackSource.getName(), expectedVersion, downloadUrl);
-            return downloadUrl;
+                    fallbackSource.getName(), expectedVersion, asset.downloadUrl());
+            return asset.sha256() != null || primarySha256 == null
+                    ? asset : new UpdateAsset(asset.downloadUrl(), primarySha256);
         } catch (Exception ex) {
             log.warn("Failed to resolve fallback download URL from {}: {}",
                     fallbackSource.getName(), ex.getMessage());

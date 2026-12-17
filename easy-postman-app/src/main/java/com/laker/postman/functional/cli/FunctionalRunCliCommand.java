@@ -33,7 +33,8 @@ public class FunctionalRunCliCommand {
             WorkspaceRunReport report = executor.execute(
                     options.toRunOptions(),
                     new FunctionalRunPlanner(),
-                    out
+                    out,
+                    WorkspaceRunCliSupport.responseBodyObserver(out, options.getResponseBodyMode())
             );
             if (options.getOutPath() != null) {
                 WorkspaceRunCliSupport.saveReport(options.getOutPath(), report);
@@ -62,6 +63,7 @@ public class FunctionalRunCliCommand {
         out.println("      --working-dir <directory>    Defaults to the workspace directory");
         out.println("      --out <result.json>");
         out.println("      --bail                       Stop after the first failed request/test");
+        out.println("      --response-body <failed|all|none>  Preview failed exchanges by default; all adds successful response bodies");
         out.println("  -h, --help                       Show this help");
         out.println("Relative iteration-data and upload paths resolve from the workspace directory.");
     }

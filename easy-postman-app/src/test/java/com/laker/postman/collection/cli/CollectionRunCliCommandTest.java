@@ -9,7 +9,9 @@ import com.laker.postman.http.runtime.cookie.HttpCookieStore;
 import com.laker.postman.http.runtime.okhttp.OkHttpClientManager;
 import com.laker.postman.model.Environment;
 import com.laker.postman.model.Variable;
+import com.laker.postman.request.model.AuthType;
 import com.laker.postman.request.model.HttpFormData;
+import com.laker.postman.request.model.HttpHeader;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.RequestBodyTypes;
 import com.laker.postman.service.collections.CollectionDocumentJsonCodec;
@@ -30,9 +32,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
@@ -104,6 +108,144 @@ public class CollectionRunCliCommandTest {
         assertEquals(report.get("passedTests").asInt(), 2);
         assertTrue(stdout.toString().contains("Workspace:"));
         assertTrue(stdout.toString().contains("Environment: Active Env"));
+    }
+
+    @Test
+    public void shouldPrintFailedResponseBodiesByDefaultAndHonorResponseBodyMode() throws Exception {
+        server = startServer(0);
+        String failedBody = "{\"code\":\"code.token.unauthorized\"}";
+        String passedBody = "{\"token\":\"login-secret\"}";
+        for (int run = 0; run < 3; run++) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(passedBody));
+            server.enqueue(new MockResponse().setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(failedBody));
+        }
+        Path workspace = Files.createTempDirectory("easy-postman-collection-response-body-");
+        HttpRequestItem login = request("Login", baseUrl() + "/login");
+        login.setPostscript("pm.test('login ok', function () { pm.response.to.have.status(200); });");
+        HttpRequestItem request = request("Protected request", baseUrl() + "/protected");
+        request.setPostscript("pm.test('expected success', function () { pm.response.to.have.status(200); });");
+        writeWorkspace(workspace, collection("Response body", requestNode(login), requestNode(request)));
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        Path reportFile = workspace.resolve("collection-result.json");
+        int defaultExit = command().run(new String[]{
+                        "collection", "run", workspace.toString(), "--out", reportFile.toString()},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(defaultExit, 1, stderr.toString());
+        assertTrue(stdout.toString().contains("expected success"), stdout.toString());
+        assertTrue(stdout.toString().contains("Response body: " + failedBody), stdout.toString());
+        assertFalse(stdout.toString().contains(passedBody), stdout.toString());
+        String report = Files.readString(reportFile, StandardCharsets.UTF_8);
+        assertEquals(JsonUtil.readTree(report).get("requests").get(1).get("status").asText(), "401");
+        assertFalse(report.contains("code.token.unauthorized"), report);
+
+        stdout.reset();
+        int allExit = command().run(new String[]{
+                        "collection", "run", workspace.toString(), "--response-body", "all"},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(allExit, defaultExit, stderr.toString());
+        assertTrue(stdout.toString().contains("Response body: " + passedBody), stdout.toString());
+        assertTrue(stdout.toString().contains("Response body: " + failedBody), stdout.toString());
+
+        stdout.reset();
+        int noneExit = command().run(new String[]{
+                        "collection", "run", workspace.toString(), "--response-body", "none"},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(noneExit, defaultExit, stderr.toString());
+        assertTrue(stdout.toString().contains("expected success"), stdout.toString());
+        assertFalse(stdout.toString().contains("Response body:"), stdout.toString());
+    }
+
+    @Test
+    public void shouldPrintErrorStatusResponseBodyByDefaultEvenWithoutTests() throws Exception {
+        server = startServer(0);
+        String body = "{\"code\":\"code.token.unauthorized\"}";
+        server.enqueue(new MockResponse().setResponseCode(401)
+                .addHeader("Content-Type", "application/json")
+                .setBody(body));
+        Path workspace = Files.createTempDirectory("easy-postman-collection-error-status-body-");
+        writeWorkspace(workspace, collection("Error status",
+                requestNode(request("Untested request", baseUrl() + "/protected"))));
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exitCode = command().run(new String[]{"collection", "run", workspace.toString()},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(exitCode, 0, stderr.toString());
+        assertTrue(stdout.toString().contains("Response body: " + body), stdout.toString());
+    }
+
+    @Test
+    public void shouldPreviewFailedRequestAndResponseHeadersAndBodies() throws Exception {
+        server = startServer(0);
+        String requestBody = "{\"query\":\"preview-fixture\"}";
+        String responseBody = "{\"code\":\"code.token.unauthorized\"}";
+        for (int run = 0; run < 2; run++) {
+            server.enqueue(new MockResponse().setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("X-Response-Trace", "server-fixture")
+                    .addHeader("X-Response-Trace", "server-followup")
+                    .setBody(responseBody));
+        }
+
+        Path workspace = Files.createTempDirectory("easy-postman-collection-exchange-preview-");
+        HttpRequestItem rejected = request("Rejected request", baseUrl() + "/rejected");
+        rejected.setMethod("POST");
+        rejected.setAuthType(AuthType.BEARER.getConstant());
+        rejected.setAuthToken("example-token");
+        rejected.setHeadersList(List.of(new HttpHeader(true, "Content-Type", "application/json")));
+        rejected.setBodyType(RequestBodyTypes.BODY_TYPE_RAW);
+        rejected.setBody(requestBody);
+        writeWorkspace(workspace, collection("Exchange preview", requestNode(rejected)));
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        Path reportPath = workspace.resolve("report.json");
+        int defaultExit = command().run(new String[]{"collection", "run", workspace.toString(),
+                        "--out", reportPath.toString()}, new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(defaultExit, 0, stderr.toString());
+        RecordedRequest recorded = server.takeRequest(5, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        assertEquals(recorded.getHeader("Authorization"), "Bearer example-token");
+        assertEquals(recorded.getBody().readUtf8(), requestBody);
+
+        String output = stdout.toString();
+        String headerOutput = output.toLowerCase(Locale.ROOT);
+        assertTrue(output.contains("Request headers:"), output);
+        assertTrue(headerOutput.contains("authorization: bearer example-token"), output);
+        assertTrue(output.contains("Request body: " + requestBody), output);
+        assertTrue(output.contains("Response headers:"), output);
+        assertTrue(headerOutput.contains("x-response-trace: server-fixture"), output);
+        assertTrue(headerOutput.contains("x-response-trace: server-followup"), output);
+        assertTrue(output.contains("Response body: " + responseBody), output);
+        String report = Files.readString(reportPath, StandardCharsets.UTF_8);
+        assertEquals(JsonUtil.readTree(report).get("requests").get(0).get("status").asText(), "401");
+        assertFalse(report.contains("example-token"), report);
+        assertFalse(report.contains("code.token.unauthorized"), report);
+
+        stdout.reset();
+        int noneExit = command().run(new String[]{"collection", "run", workspace.toString(),
+                        "--response-body", "none"}, new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(noneExit, defaultExit, stderr.toString());
+        String quietOutput = stdout.toString();
+        for (String label : List.of("Request headers:", "Request body:", "Response headers:", "Response body:")) {
+            assertFalse(quietOutput.contains(label), quietOutput);
+        }
+    }
+
+    @Test
+    public void shouldRejectUnknownResponseBodyMode() {
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exitCode = command().run(new String[]{"collection", "run", ".", "--response-body", "some"},
+                new PrintStream(new ByteArrayOutputStream()), new PrintStream(stderr));
+        assertEquals(exitCode, 2);
+        assertTrue(stderr.toString().contains("--response-body must be one of: failed, all, none"),
+                stderr.toString());
     }
 
     @Test

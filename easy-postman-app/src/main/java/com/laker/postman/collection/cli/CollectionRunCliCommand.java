@@ -33,7 +33,8 @@ public class CollectionRunCliCommand {
             WorkspaceRunReport report = executor.execute(
                     options.toRunOptions(),
                     new CollectionRunPlanner(options.getCollections(), options.getFolders()),
-                    out
+                    out,
+                    WorkspaceRunCliSupport.responseBodyObserver(out, options.getResponseBodyMode())
             );
             if (options.getOutPath() != null) {
                 WorkspaceRunCliSupport.saveReport(options.getOutPath(), report);
@@ -63,6 +64,7 @@ public class CollectionRunCliCommand {
         out.println("      --working-dir <directory>    Defaults to the workspace directory");
         out.println("      --out <result.json>");
         out.println("      --bail                       Stop after the first failed request/test");
+        out.println("      --response-body <failed|all|none>  Preview failed exchanges by default; all adds successful response bodies");
         out.println("  -h, --help                       Show this help");
         out.println("Collections, environments, and globals use EasyPostman's native workspace data.");
         out.println("Relative iteration-data and upload paths resolve from the workspace directory.");

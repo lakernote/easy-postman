@@ -134,7 +134,6 @@ public class WorkspaceRunExecutor {
                             selected,
                             result
                     );
-                    completionObserver.onRequestCompleted(iteration + 1, selected, result, requestReport);
                     if (requestReports.size() < maxRequestReportEntries) {
                         requestReports.add(requestReport);
                     }
@@ -151,6 +150,7 @@ public class WorkspaceRunExecutor {
                         }
                     }
                     printRequestResult(out, requestReport);
+                    completionObserver.onRequestCompleted(iteration + 1, selected, result, requestReport);
                     if (options.isBail() && !requestReport.passed()) {
                         stoppedByBail = true;
                         break;

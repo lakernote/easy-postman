@@ -7,6 +7,7 @@ import com.laker.postman.http.runtime.app.AppHttpRuntimeBootstrap;
 import com.laker.postman.http.runtime.config.HttpRuntimeSettingsProvider;
 import com.laker.postman.http.runtime.cookie.HttpCookieStore;
 import com.laker.postman.http.runtime.okhttp.OkHttpClientManager;
+import com.laker.postman.request.model.AuthType;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.RequestBodyTypes;
 import com.laker.postman.service.collections.CollectionDocumentJsonCodec;
@@ -28,6 +29,7 @@ import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
 public class FunctionalRunCliCommandTest {
@@ -91,6 +93,57 @@ public class FunctionalRunCliCommandTest {
         assertEquals(report.get("iterationDataSource").asText(), "functional_config.json (users.csv)");
         assertEquals(report.get("iterations").asInt(), 2);
         assertTrue(stdout.toString().contains("Selection: FUNCTIONAL_CONFIG"));
+    }
+
+    @Test
+    public void shouldPrintFailedResponseBodyByDefault() throws Exception {
+        server = startServer(0);
+        String body = "{\"code\":\"code.token.unauthorized\"}";
+        for (int run = 0; run < 2; run++) {
+            server.enqueue(new MockResponse().setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(body));
+        }
+        Path workspace = Files.createTempDirectory("easy-postman-functional-response-body-");
+        HttpRequestItem selected = request("Authenticated request", baseUrl() + "/protected");
+        selected.setAuthType(AuthType.BEARER.getConstant());
+        selected.setAuthToken("{{token}}");
+        selected.setPostscript("""
+                pm.test('requires a valid token', function () { throw new Error('token no found'); });
+                """);
+        writeWorkspace(workspace, collection("Functional CLI", requestNode(selected)));
+        Files.writeString(workspace.resolve("environments.json"), """
+                [{"name": "Local", "active": true, "variableList": [
+                    {"key": "token", "value": "fake-expired", "enabled": true}
+                ]}]
+                """, StandardCharsets.UTF_8);
+        writeFunctionalConfig(workspace, """
+                {"rows": [{"selected": true, "requestItemId": "%s"}]}
+                """.formatted(selected.getId()));
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        Path reportFile = workspace.resolve("functional-result.json");
+        int defaultExit = command().run(new String[]{
+                        "functional", "run", workspace.toString(), "--out", reportFile.toString()},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(defaultExit, 1, stderr.toString());
+        assertTrue(stdout.toString().contains("token no found"));
+        assertTrue(stdout.toString().contains("Response body: " + body), stdout.toString());
+        assertEquals(server.takeRequest(5, TimeUnit.SECONDS).getHeader("Authorization"), "Bearer fake-expired");
+        String report = Files.readString(reportFile, StandardCharsets.UTF_8);
+        assertEquals(JsonUtil.readTree(report).get("requests").get(0).get("status").asText(), "401");
+        assertFalse(report.contains("code.token.unauthorized"));
+
+        stdout.reset();
+        stderr.reset();
+        int quietExit = command().run(new String[]{
+                        "functional", "run", workspace.toString(), "--response-body", "none"},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(quietExit, defaultExit, stderr.toString());
+        assertTrue(stdout.toString().contains("token no found"));
+        assertFalse(stdout.toString().contains(body), stdout.toString());
+        assertEquals(server.takeRequest(5, TimeUnit.SECONDS).getHeader("Authorization"), "Bearer fake-expired");
     }
 
     @Test

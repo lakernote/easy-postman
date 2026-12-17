@@ -1,5 +1,6 @@
 package com.laker.postman.collection.cli;
 
+import com.laker.postman.workspace.cli.ResponseBodyMode;
 import com.laker.postman.workspace.cli.WorkspaceRunOptions;
 import lombok.Builder;
 import lombok.Value;
@@ -20,6 +21,7 @@ public class CollectionRunCliOptions {
     Path workingDirectory;
     Path outPath;
     boolean bail;
+    ResponseBodyMode responseBodyMode;
 
     @Builder
     public CollectionRunCliOptions(Boolean help,
@@ -31,7 +33,8 @@ public class CollectionRunCliOptions {
                                    List<String> folders,
                                    Path workingDirectory,
                                    Path outPath,
-                                   Boolean bail) {
+                                   Boolean bail,
+                                   ResponseBodyMode responseBodyMode) {
         this.help = help != null && help;
         this.workspace = workspace;
         this.collections = collections == null ? List.of() : List.copyOf(collections);
@@ -42,6 +45,7 @@ public class CollectionRunCliOptions {
         this.workingDirectory = workingDirectory;
         this.outPath = outPath;
         this.bail = bail != null && bail;
+        this.responseBodyMode = responseBodyMode == null ? ResponseBodyMode.FAILED : responseBodyMode;
     }
 
     public static CollectionRunCliOptions parse(String[] args) {
@@ -56,6 +60,7 @@ public class CollectionRunCliOptions {
         Path workingDirectory = null;
         Path outPath = null;
         boolean bail = false;
+        ResponseBodyMode responseBodyMode = ResponseBodyMode.FAILED;
 
         int index = 2;
         if (index < safeArgs.length && !safeArgs[index].startsWith("-")) {
@@ -82,6 +87,9 @@ public class CollectionRunCliOptions {
                 case "--working-dir" -> workingDirectory = Path.of(requiredValue(safeArgs, index++, arg));
                 case "--out" -> outPath = Path.of(requiredValue(safeArgs, index++, arg));
                 case "--bail" -> bail = true;
+                case ResponseBodyMode.OPTION -> responseBodyMode = ResponseBodyMode.parse(
+                        requiredValue(safeArgs, index++, arg)
+                );
                 default -> throw new IllegalArgumentException("Unknown option: " + arg);
             }
         }
@@ -100,6 +108,7 @@ public class CollectionRunCliOptions {
                 .workingDirectory(workingDirectory)
                 .outPath(outPath)
                 .bail(bail)
+                .responseBodyMode(responseBodyMode)
                 .build();
     }
 
@@ -121,7 +130,7 @@ public class CollectionRunCliOptions {
                  "--environment", "-e",
                  "--iteration-data", "-d",
                  "--iteration-count", "-n",
-                 "--folder", "--working-dir", "--out", "--bail" -> true;
+                 "--folder", "--working-dir", "--out", "--bail", ResponseBodyMode.OPTION -> true;
             default -> false;
         };
     }

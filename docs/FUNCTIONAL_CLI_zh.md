@@ -319,6 +319,7 @@ java -jar easy-postman.jar functional run "$WORKSPACE_DIR" \
 | `--working-dir` | 上传文件根目录 |
 | `--out` | JSON 报告路径 |
 | `--bail` | 首次请求、脚本或断言失败后停止 |
+| `--response-body <failed\|all\|none>` | 控制终端的请求和响应诊断输出，默认 `failed` |
 | `-h, --help` | 帮助 |
 
 `functional run` 不接受 `-c` 或 `--folder`。
@@ -330,6 +331,16 @@ java -jar easy-postman.jar functional run "$WORKSPACE_DIR" \
 - `selectionMode` 固定为 `FUNCTIONAL_CONFIG`。
 - `iterationDataSource` 表示内嵌 CSV 来源、外部数据绝对路径或 `<none>`。
 - 报告还包含 workspace、环境、轮数、请求结果和断言明细。
+
+`--response-body` 有三种模式：
+
+- `failed` 在执行请求、脚本或断言失败，或 HTTP 状态码 ≥ 400 时，根据可用的快照打印请求方法和 URL、请求头和正文、响应头和正文。
+- `all` 为失败请求打印相同的诊断信息，并为其他请求打印响应正文预览。
+- `none` 关闭请求和响应的诊断输出。
+
+在 `failed` 模式下，即使没有断言失败，HTTP 状态码 ≥ 400 也会触发预览。退出码和 `--bail` 依据请求执行、脚本和断言的结果判定。
+
+每段预览在 `failed` 模式下最多显示 1024 个 UTF-16 代码单元，在 `all` 模式下最多显示 4096 个，超出时会提示已截断。文件上传、二进制正文等无法提供文本预览时会显示摘要或提示不可预览。`--out` 的 JSON 报告提供运行汇总、请求结果和断言明细。
 
 ## 10. 仓库示例
 

@@ -1,5 +1,6 @@
 package com.laker.postman.functional.cli;
 
+import com.laker.postman.workspace.cli.ResponseBodyMode;
 import com.laker.postman.workspace.cli.WorkspaceRunOptions;
 import lombok.Builder;
 import lombok.Value;
@@ -16,6 +17,7 @@ public class FunctionalRunCliOptions {
     Path workingDirectory;
     Path outPath;
     boolean bail;
+    ResponseBodyMode responseBodyMode;
 
     @Builder
     public FunctionalRunCliOptions(Boolean help,
@@ -25,7 +27,8 @@ public class FunctionalRunCliOptions {
                                    Integer iterationCount,
                                    Path workingDirectory,
                                    Path outPath,
-                                   Boolean bail) {
+                                   Boolean bail,
+                                   ResponseBodyMode responseBodyMode) {
         this.help = help != null && help;
         this.workspace = workspace;
         this.environment = environment;
@@ -34,6 +37,7 @@ public class FunctionalRunCliOptions {
         this.workingDirectory = workingDirectory;
         this.outPath = outPath;
         this.bail = bail != null && bail;
+        this.responseBodyMode = responseBodyMode == null ? ResponseBodyMode.FAILED : responseBodyMode;
     }
 
     public static FunctionalRunCliOptions parse(String[] args) {
@@ -46,6 +50,7 @@ public class FunctionalRunCliOptions {
         Path workingDirectory = null;
         Path outPath = null;
         boolean bail = false;
+        ResponseBodyMode responseBodyMode = ResponseBodyMode.FAILED;
 
         int index = 2;
         if (index < safeArgs.length && !safeArgs[index].startsWith("-")) {
@@ -70,6 +75,9 @@ public class FunctionalRunCliOptions {
                 case "--working-dir" -> workingDirectory = Path.of(requiredValue(safeArgs, index++, arg));
                 case "--out" -> outPath = Path.of(requiredValue(safeArgs, index++, arg));
                 case "--bail" -> bail = true;
+                case ResponseBodyMode.OPTION -> responseBodyMode = ResponseBodyMode.parse(
+                        requiredValue(safeArgs, index++, arg)
+                );
                 default -> throw new IllegalArgumentException("Unknown option: " + arg);
             }
         }
@@ -86,6 +94,7 @@ public class FunctionalRunCliOptions {
                 .workingDirectory(workingDirectory)
                 .outPath(outPath)
                 .bail(bail)
+                .responseBodyMode(responseBodyMode)
                 .build();
     }
 
@@ -117,7 +126,7 @@ public class FunctionalRunCliOptions {
                  "--environment", "-e",
                  "--iteration-data", "-d",
                  "--iteration-count", "-n",
-                 "--working-dir", "--out", "--bail" -> true;
+                 "--working-dir", "--out", "--bail", ResponseBodyMode.OPTION -> true;
             default -> false;
         };
     }

@@ -115,9 +115,10 @@ public class CollectionRunCliCommandTest {
         server = startServer(0);
         String failedBody = "{\"code\":\"code.token.unauthorized\"}";
         String passedBody = "{\"token\":\"login-secret\"}";
-        for (int run = 0; run < 3; run++) {
+        for (int run = 0; run < 6; run++) {
             server.enqueue(new MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
+                    .addHeader("X-Login-Trace", "login-fixture")
                     .setBody(passedBody));
             server.enqueue(new MockResponse().setResponseCode(401)
                     .addHeader("Content-Type", "application/json")
@@ -149,8 +150,38 @@ public class CollectionRunCliCommandTest {
                         "collection", "run", workspace.toString(), "--response-body", "all"},
                 new PrintStream(stdout), new PrintStream(stderr));
         assertEquals(allExit, defaultExit, stderr.toString());
-        assertTrue(stdout.toString().contains("Response body: " + passedBody), stdout.toString());
-        assertTrue(stdout.toString().contains("Response body: " + failedBody), stdout.toString());
+        String allOutput = stdout.toString();
+        assertTrue(allOutput.contains("Request: GET " + baseUrl() + "/login"), allOutput);
+        assertTrue(allOutput.toLowerCase(Locale.ROOT).contains("x-login-trace: login-fixture"), allOutput);
+        assertTrue(allOutput.contains("Response body: " + passedBody), allOutput);
+        assertTrue(allOutput.contains("Response body: " + failedBody), allOutput);
+        assertEquals(allOutput.split("Request headers:", -1).length - 1, 2, allOutput);
+        assertEquals(allOutput.split("Response headers:", -1).length - 1, 2, allOutput);
+        assertFalse(allOutput.contains("truncated]"), allOutput);
+
+        stdout.reset();
+        int limitedExit = command().run(new String[]{
+                        "collection", "run", workspace.toString(), "--response-body-limit", "10"},
+                new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(limitedExit, defaultExit, stderr.toString());
+        String limitedOutput = stdout.toString();
+        assertTrue(limitedOutput.contains("Response body: " + failedBody.substring(0, 10)
+                + System.lineSeparator()), limitedOutput);
+        assertTrue(limitedOutput.contains("[Response body truncated]"), limitedOutput);
+        assertFalse(limitedOutput.contains(failedBody), limitedOutput);
+
+        for (String limit : List.of("0", Integer.toString(Integer.MAX_VALUE))) {
+            stdout.reset();
+            int largeLimitExit = command().run(new String[]{
+                            "collection", "run", workspace.toString(), "--response-body", "all",
+                            "--response-body-limit", limit}, new PrintStream(stdout), new PrintStream(stderr));
+            assertEquals(largeLimitExit, defaultExit, stderr.toString());
+            String largeLimitOutput = stdout.toString();
+            assertTrue(largeLimitOutput.toLowerCase(Locale.ROOT).contains("x-login-trace: login-fixture"),
+                    largeLimitOutput);
+            assertTrue(largeLimitOutput.contains("Response body: " + failedBody), largeLimitOutput);
+            assertFalse(largeLimitOutput.contains("truncated]"), largeLimitOutput);
+        }
 
         stdout.reset();
         int noneExit = command().run(new String[]{
@@ -246,6 +277,18 @@ public class CollectionRunCliCommandTest {
         assertEquals(exitCode, 2);
         assertTrue(stderr.toString().contains("--response-body must be one of: failed, all, none"),
                 stderr.toString());
+    }
+
+    @Test
+    public void shouldRejectInvalidResponseBodyLimit() {
+        for (String value : List.of("-1", "abc")) {
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            int exitCode = command().run(new String[]{"collection", "run", ".", "--response-body-limit", value},
+                    new PrintStream(new ByteArrayOutputStream()), new PrintStream(stderr));
+            assertEquals(exitCode, 2);
+            assertTrue(stderr.toString().contains("--response-body-limit must be a non-negative number"),
+                    stderr.toString());
+        }
     }
 
     @Test

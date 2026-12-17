@@ -19,26 +19,24 @@ import java.util.stream.Stream;
 public class WorkspaceRunCliSupport {
     private static final Pattern TERMINAL_CONTROL_CHARS = Pattern.compile("[\\p{Cc}&&[^\\n\\t]]");
 
-    public WorkspaceRunObserver responseBodyObserver(PrintStream out, ResponseBodyMode mode) {
+    public WorkspaceRunObserver responseBodyObserver(PrintStream out, ResponseBodyMode mode, int previewLimit) {
         if (out == null || mode == null || mode == ResponseBodyMode.NONE) {
             return WorkspaceRunObserver.NO_OP;
         }
+        int maxChars = previewLimit <= ResponseBodyMode.UNLIMITED_PREVIEW_CHARS
+                ? Integer.MAX_VALUE
+                : previewLimit;
         return (iteration, request, execution, report) -> {
             HttpResponse response = execution.getResponse();
             boolean failed = !report.passed() || response != null && response.code >= 400;
             if (!mode.shouldPrint(failed)) {
                 return;
             }
-            int maxChars = mode.getMaxPreviewChars();
-            if (failed) {
-                printRequestPreview(out, execution.getRequest(), maxChars);
-            }
+            printRequestPreview(out, execution.getRequest(), maxChars);
             if (response != null) {
-                if (failed) {
-                    printResponseHeaders(out, response, maxChars);
-                }
-                printResponseBody(out, response, maxChars, failed);
-            } else if (failed) {
+                printResponseHeaders(out, response, maxChars);
+                printResponseBody(out, response, maxChars);
+            } else {
                 out.println("    Response: [no response available]");
             }
         };
@@ -73,7 +71,7 @@ public class WorkspaceRunCliSupport {
 
     private void printHeaderPreview(PrintStream out, String label, Stream<String> headers, int maxChars) {
         // Keep enough lookahead to detect truncation and a surrogate pair across the boundary.
-        int captureLimit = maxChars + 2;
+        int captureLimit = (int) Math.min(Integer.MAX_VALUE, maxChars + 2L);
         StringBuilder text = new StringBuilder();
         Iterator<String> lines = headers.iterator();
         while (lines.hasNext() && text.length() < captureLimit) {
@@ -86,15 +84,13 @@ public class WorkspaceRunCliSupport {
         printPreview(out, label, text.toString(), maxChars, lines.hasNext());
     }
 
-    private void printResponseBody(PrintStream out, HttpResponse response, int maxChars, boolean showEmpty) {
+    private void printResponseBody(PrintStream out, HttpResponse response, int maxChars) {
         if (ResponseFiles.isFileResponse(response) || response.filePath != null
                 || response.bodyOmitted || response.bodyIncomplete) {
             out.println("    Response body: [text preview unavailable]");
             return;
         }
-        if (showEmpty || response.body != null && !response.body.isEmpty()) {
-            printPreview(out, "Response body", response.body, maxChars, response.bodyPreviewTruncated);
-        }
+        printPreview(out, "Response body", response.body, maxChars, response.bodyPreviewTruncated);
     }
 
     private void printPreview(PrintStream out, String label, String text, int maxChars, boolean truncated) {

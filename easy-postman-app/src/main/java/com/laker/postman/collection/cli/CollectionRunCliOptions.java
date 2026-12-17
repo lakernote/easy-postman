@@ -22,6 +22,7 @@ public class CollectionRunCliOptions {
     Path outPath;
     boolean bail;
     ResponseBodyMode responseBodyMode;
+    int responseBodyLimit;
 
     @Builder
     public CollectionRunCliOptions(Boolean help,
@@ -34,7 +35,8 @@ public class CollectionRunCliOptions {
                                    Path workingDirectory,
                                    Path outPath,
                                    Boolean bail,
-                                   ResponseBodyMode responseBodyMode) {
+                                   ResponseBodyMode responseBodyMode,
+                                   Integer responseBodyLimit) {
         this.help = help != null && help;
         this.workspace = workspace;
         this.collections = collections == null ? List.of() : List.copyOf(collections);
@@ -46,6 +48,9 @@ public class CollectionRunCliOptions {
         this.outPath = outPath;
         this.bail = bail != null && bail;
         this.responseBodyMode = responseBodyMode == null ? ResponseBodyMode.FAILED : responseBodyMode;
+        this.responseBodyLimit = responseBodyLimit == null
+                ? ResponseBodyMode.DEFAULT_PREVIEW_CHARS
+                : responseBodyLimit;
     }
 
     public static CollectionRunCliOptions parse(String[] args) {
@@ -61,6 +66,7 @@ public class CollectionRunCliOptions {
         Path outPath = null;
         boolean bail = false;
         ResponseBodyMode responseBodyMode = ResponseBodyMode.FAILED;
+        Integer responseBodyLimit = null;
 
         int index = 2;
         if (index < safeArgs.length && !safeArgs[index].startsWith("-")) {
@@ -90,6 +96,9 @@ public class CollectionRunCliOptions {
                 case ResponseBodyMode.OPTION -> responseBodyMode = ResponseBodyMode.parse(
                         requiredValue(safeArgs, index++, arg)
                 );
+                case ResponseBodyMode.LIMIT_OPTION -> responseBodyLimit = ResponseBodyMode.parseLimit(
+                        requiredValue(safeArgs, index++, arg)
+                );
                 default -> throw new IllegalArgumentException("Unknown option: " + arg);
             }
         }
@@ -109,6 +118,7 @@ public class CollectionRunCliOptions {
                 .outPath(outPath)
                 .bail(bail)
                 .responseBodyMode(responseBodyMode)
+                .responseBodyLimit(responseBodyLimit)
                 .build();
     }
 
@@ -130,7 +140,8 @@ public class CollectionRunCliOptions {
                  "--environment", "-e",
                  "--iteration-data", "-d",
                  "--iteration-count", "-n",
-                 "--folder", "--working-dir", "--out", "--bail", ResponseBodyMode.OPTION -> true;
+                 "--folder", "--working-dir", "--out", "--bail",
+                 ResponseBodyMode.OPTION, ResponseBodyMode.LIMIT_OPTION -> true;
             default -> false;
         };
     }

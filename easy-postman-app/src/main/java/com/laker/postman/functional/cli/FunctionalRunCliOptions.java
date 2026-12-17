@@ -18,6 +18,7 @@ public class FunctionalRunCliOptions {
     Path outPath;
     boolean bail;
     ResponseBodyMode responseBodyMode;
+    int responseBodyLimit;
 
     @Builder
     public FunctionalRunCliOptions(Boolean help,
@@ -28,7 +29,8 @@ public class FunctionalRunCliOptions {
                                    Path workingDirectory,
                                    Path outPath,
                                    Boolean bail,
-                                   ResponseBodyMode responseBodyMode) {
+                                   ResponseBodyMode responseBodyMode,
+                                   Integer responseBodyLimit) {
         this.help = help != null && help;
         this.workspace = workspace;
         this.environment = environment;
@@ -38,6 +40,9 @@ public class FunctionalRunCliOptions {
         this.outPath = outPath;
         this.bail = bail != null && bail;
         this.responseBodyMode = responseBodyMode == null ? ResponseBodyMode.FAILED : responseBodyMode;
+        this.responseBodyLimit = responseBodyLimit == null
+                ? ResponseBodyMode.DEFAULT_PREVIEW_CHARS
+                : responseBodyLimit;
     }
 
     public static FunctionalRunCliOptions parse(String[] args) {
@@ -51,6 +56,7 @@ public class FunctionalRunCliOptions {
         Path outPath = null;
         boolean bail = false;
         ResponseBodyMode responseBodyMode = ResponseBodyMode.FAILED;
+        Integer responseBodyLimit = null;
 
         int index = 2;
         if (index < safeArgs.length && !safeArgs[index].startsWith("-")) {
@@ -78,6 +84,9 @@ public class FunctionalRunCliOptions {
                 case ResponseBodyMode.OPTION -> responseBodyMode = ResponseBodyMode.parse(
                         requiredValue(safeArgs, index++, arg)
                 );
+                case ResponseBodyMode.LIMIT_OPTION -> responseBodyLimit = ResponseBodyMode.parseLimit(
+                        requiredValue(safeArgs, index++, arg)
+                );
                 default -> throw new IllegalArgumentException("Unknown option: " + arg);
             }
         }
@@ -95,6 +104,7 @@ public class FunctionalRunCliOptions {
                 .outPath(outPath)
                 .bail(bail)
                 .responseBodyMode(responseBodyMode)
+                .responseBodyLimit(responseBodyLimit)
                 .build();
     }
 
@@ -126,7 +136,8 @@ public class FunctionalRunCliOptions {
                  "--environment", "-e",
                  "--iteration-data", "-d",
                  "--iteration-count", "-n",
-                 "--working-dir", "--out", "--bail", ResponseBodyMode.OPTION -> true;
+                 "--working-dir", "--out", "--bail",
+                 ResponseBodyMode.OPTION, ResponseBodyMode.LIMIT_OPTION -> true;
             default -> false;
         };
     }

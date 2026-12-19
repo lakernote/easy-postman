@@ -460,4 +460,26 @@ public class RequestEditorPanel extends UiSingletonPanel {
         return request.getProtocol().isHttpProtocol() ? request : null;
     }
 
+    /**
+     * Returns the live editor state of the open normal request tab with the given id.
+     * <p>
+     * Collection tree nodes keep the last saved request. Tree actions that copy a request (duplicate,
+     * copy to clipboard, copy as cURL) must use this instead so unsaved edits are copied too.
+     *
+     * @return the current request built from the open tab, or empty when no such tab is open
+     */
+    public Optional<HttpRequestItem> findOpenRequestState(String requestId) {
+        if (requestId == null || requestId.isBlank() || tabbedPane == null) {
+            return Optional.empty();
+        }
+        for (int i = 0; i < tabbedPane.getTabCount(); i++) {
+            if (tabbedPane.getComponentAt(i) instanceof RequestEditSubPanel subPanel
+                    && subPanel.getPanelType() == RequestEditSubPanelType.NORMAL
+                    && requestId.equals(subPanel.getId())) {
+                return Optional.ofNullable(subPanel.getCurrentRequest());
+            }
+        }
+        return Optional.empty();
+    }
+
 }

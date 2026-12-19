@@ -12,6 +12,7 @@ import lombok.experimental.UtilityClass;
 
 import javax.swing.tree.DefaultMutableTreeNode;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * 树节点克隆工具类
@@ -23,15 +24,28 @@ public class TreeNodeCloner {
      * 深拷贝分组节点及其所有子节点
      */
     public static DefaultMutableTreeNode deepCopyGroupNode(DefaultMutableTreeNode node) {
+        return deepCopyGroupNode(node, UnaryOperator.identity());
+    }
+
+    /**
+     * Deep-copies a group node and all its descendants, resolving each request node through
+     * {@code requestItemResolver} to its current state before copying.
+     */
+    public static DefaultMutableTreeNode deepCopyGroupNode(
+            DefaultMutableTreeNode node,
+            UnaryOperator<HttpRequestItem> requestItemResolver) {
         RequestGroup originalGroup = CollectionTreeNodes.group(node)
                 .orElseThrow(() -> new IllegalArgumentException("Expected group node: " + node));
         RequestGroup copiedGroup = JsonUtil.deepCopy(originalGroup, RequestGroup.class);
         copiedGroup.setId(UUID.randomUUID().toString());
         DefaultMutableTreeNode copy = CollectionTreeNodes.groupNode(copiedGroup);
 
+        UnaryOperator<HttpRequestItem> resolver = requestItemResolver != null
+                ? requestItemResolver
+                : UnaryOperator.identity();
         for (int i = 0; i < node.getChildCount(); i++) {
             DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
-            copy.add(copyChildNode(child));
+            copy.add(copyChildNode(child, resolver));
         }
 
         return copy;
@@ -40,16 +54,18 @@ public class TreeNodeCloner {
     /**
      * 拷贝子节点
      */
-    private static DefaultMutableTreeNode copyChildNode(DefaultMutableTreeNode child) {
+    private static DefaultMutableTreeNode copyChildNode(
+            DefaultMutableTreeNode child,
+            UnaryOperator<HttpRequestItem> requestItemResolver) {
         Object childUserObj = child.getUserObject();
         if (!(childUserObj instanceof Object[])) {
             return new DefaultMutableTreeNode(childUserObj);
         }
 
         if (CollectionTreeNodes.isGroup(child)) {
-            return deepCopyGroupNode(child);
+            return deepCopyGroupNode(child, requestItemResolver);
         } else if (CollectionTreeNodes.isRequest(child)) {
-            return copyRequestNode(child);
+            return copyRequestNode(child, requestItemResolver);
         } else if (CollectionTreeNodes.isSavedResponse(child)) {
             SavedResponse savedResponse = CollectionTreeNodes.savedResponse(child).orElseThrow();
             return CollectionTreeNodes.savedResponseNode(savedResponse);
@@ -61,9 +77,16 @@ public class TreeNodeCloner {
     /**
      * 深拷贝请求节点
      */
-    private static DefaultMutableTreeNode copyRequestNode(DefaultMutableTreeNode child) {
+    private static DefaultMutableTreeNode copyRequestNode(
+            DefaultMutableTreeNode child,
+            UnaryOperator<HttpRequestItem> requestItemResolver) {
         HttpRequestItem item = CollectionTreeNodes.request(child).orElseThrow();
-        return CollectionTreeNodes.requestNodeWithExamples(CollectionIdNormalizer.copyRequestWithNewIds(item));
+        HttpRequestItem resolvedItem = requestItemResolver.apply(item);
+        if (resolvedItem == null) {
+            resolvedItem = item;
+        }
+        return CollectionTreeNodes.requestNodeWithExamples(
+                CollectionIdNormalizer.copyRequestWithNewIds(resolvedItem));
     }
 
     /**

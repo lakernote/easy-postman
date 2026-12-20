@@ -34,13 +34,16 @@ public class HttpRequestSaveMergerTest {
     }
 
     @Test
-    public void shouldLeaveEmptyResponsesEmpty() {
+    public void shouldUsePersistedEmptyListWhenTheEditorStillHasAnExample() {
         HttpRequestItem persisted = new HttpRequestItem();
         persisted.setName("Persisted");
         persisted.setResponse(List.of());
 
+        SavedResponse deletedExample = new SavedResponse();
+        deletedExample.setId("deleted-example");
         HttpRequestItem edited = new HttpRequestItem();
         edited.setName("Edited");
+        edited.setResponse(List.of(deletedExample));
 
         HttpRequestItem merged = HttpRequestSaveMerger.mergeExisting(persisted, edited);
 

@@ -4,9 +4,14 @@ import com.laker.postman.collection.model.RequestGroup;
 import com.laker.postman.request.model.HttpRequestItem;
 import com.laker.postman.request.model.SavedResponse;
 import com.laker.postman.service.collections.CollectionTreeNodes;
+import com.laker.postman.util.JsonUtil;
 import org.testng.annotations.Test;
 
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.testng.Assert.assertEquals;
@@ -63,6 +68,43 @@ public class SwingCollectionRequestSaveCoordinatorTest {
         assertSame(result.requestItem(), edited);
         assertEquals(edited.getName(), "Persisted name");
         assertEquals(persistCount.get(), 1);
+    }
+
+    @Test
+    public void shouldKeepDeletedExampleAbsentAfterSavingFromAnOpenEditorAndReloading() throws IOException {
+        SavedResponse example = new SavedResponse();
+        example.setId("example-1");
+        HttpRequestItem request = new HttpRequestItem();
+        request.setId("request-1");
+        request.setName("Request");
+        request.getResponse().add(example);
+        DefaultMutableTreeNode root = rootWithRequest(CollectionTreeNodes.requestNodeWithExamples(request));
+
+        HttpRequestItem editorDraft = JsonUtil.deepCopy(request, HttpRequestItem.class);
+        editorDraft.setUrl("https://api.example.com/edited");
+        Path file = Files.createTempFile("collection-deleted-example-", ".json");
+        try {
+            SwingCollectionTreePersistence persistence = new SwingCollectionTreePersistence(
+                    file.toString(), root, new DefaultTreeModel(root));
+            SwingCollectionRequestSaveCoordinator coordinator = new SwingCollectionRequestSaveCoordinator(
+                    root, persistence::saveCurrentTree);
+            persistence.saveCurrentTree();
+
+            coordinator.removeSavedResponse(request.getId(), example.getId()).orElseThrow();
+            coordinator.updateExistingRequest(editorDraft).orElseThrow();
+
+            DefaultMutableTreeNode reloadedRoot = rootWith();
+            new SwingCollectionTreePersistence(file.toString(), reloadedRoot, new DefaultTreeModel(reloadedRoot))
+                    .loadIntoTree();
+            DefaultMutableTreeNode reloadedNode = SwingCollectionTreeQueries.findRequestNodeById(
+                    reloadedRoot, request.getId());
+            HttpRequestItem reloadedRequest = CollectionTreeNodes.request(reloadedNode).orElseThrow();
+            assertEquals(reloadedRequest.getUrl(), "https://api.example.com/edited");
+            assertTrue(reloadedRequest.getResponse().isEmpty(), "saving must keep the deleted Example out of the file");
+            assertEquals(reloadedNode.getChildCount(), 0, "reloading must not recreate the Example node");
+        } finally {
+            Files.deleteIfExists(file);
+        }
     }
 
     @Test

@@ -15,7 +15,8 @@ public class HttpRequestSaveMerger {
         }
 
         edited.setName(persisted.getName());
-        if (persisted.getResponse() != null && !persisted.getResponse().isEmpty()) {
+        // An empty saved list also replaces stale Examples held by the editor.
+        if (persisted.getResponse() != null) {
             edited.setResponse(persisted.getResponse());
         }
         return edited;

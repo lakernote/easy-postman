@@ -64,17 +64,30 @@ public class PluginManagerDialogThemeTest {
 
     @Test
     public void statusPalettesShouldRemainReadableInLightAndDarkThemes() {
-        assertTrue(EasyLightLaf.setup());
-        assertReadableStatus(ModernColors.getSuccessDark(), "light success");
-        assertReadableStatus(ModernColors.getWarningDark(), "light warning");
-        assertReadableStatus(ModernColors.getErrorDark(), "light error");
-        assertReadableStatus(ModernColors.getPrimaryDark(), "light available");
+        Map<String, Object> overrides = remember(
+                ThemeColors.TEXT_PRIMARY, ThemeColors.DIALOG_CHROME_BACKGROUND,
+                ThemeColors.SUCCESS_DARK, ThemeColors.WARNING_DARK, ThemeColors.ERROR_DARK, ThemeColors.PRIMARY_DARK,
+                ThemeColors.SUCCESS, ThemeColors.WARNING, ThemeColors.ERROR, ThemeColors.PRIMARY);
+        try {
+            // Developer overrides survive look-and-feel changes and can mask the built-in palette.
+            for (String key : overrides.keySet()) {
+                UIManager.put(key, null);
+            }
 
-        assertTrue(EasyDarkLaf.setup());
-        assertReadableStatus(ModernColors.getSuccess(), "dark success");
-        assertReadableStatus(ModernColors.getWarning(), "dark warning");
-        assertReadableStatus(ModernColors.getError(), "dark error");
-        assertReadableStatus(ModernColors.getPrimary(), "dark available");
+            assertTrue(EasyLightLaf.setup());
+            assertReadableStatus(ModernColors.getSuccessDark(), "light success");
+            assertReadableStatus(ModernColors.getWarningDark(), "light warning");
+            assertReadableStatus(ModernColors.getErrorDark(), "light error");
+            assertReadableStatus(ModernColors.getPrimaryDark(), "light available");
+
+            assertTrue(EasyDarkLaf.setup());
+            assertReadableStatus(ModernColors.getSuccess(), "dark success");
+            assertReadableStatus(ModernColors.getWarning(), "dark warning");
+            assertReadableStatus(ModernColors.getError(), "dark error");
+            assertReadableStatus(ModernColors.getPrimary(), "dark available");
+        } finally {
+            restore(overrides);
+        }
     }
 
     private static void assertReadableStatus(Color accent, String status) {

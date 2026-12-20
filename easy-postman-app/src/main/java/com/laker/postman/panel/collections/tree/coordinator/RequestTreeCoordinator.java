@@ -503,7 +503,7 @@ public class RequestTreeCoordinator {
             if (item != null) {
                 DefaultMutableTreeNode parent = (DefaultMutableTreeNode) node.getParent();
                 int idx = parent.getIndex(node);
-                infos.add(new RequestCopyInfo(item, parent, idx));
+                infos.add(new RequestCopyInfo(currentRequestState(item), parent, idx));
             }
         }
         return infos;
@@ -532,7 +532,7 @@ public class RequestTreeCoordinator {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
             HttpRequestItem item = CollectionTreeNodes.request(node).orElse(null);
             if (item != null) {
-                HttpRequestItem copy = JsonUtil.deepCopy(item, HttpRequestItem.class);
+                HttpRequestItem copy = JsonUtil.deepCopy(currentRequestState(item), HttpRequestItem.class);
                 copiedRequests.add(copy);
             }
         }
@@ -603,13 +603,36 @@ public class RequestTreeCoordinator {
     }
 
     /**
+     * Returns the live request state for copy actions: request fields come from the open editor tab
+     * when present, and Examples always come from the collection tree (including an empty list).
+     * The editor keeps the response list from when its tab was opened, so tree Example additions and
+     * deletions must not be taken from the editor snapshot. Duplicate/copy actions must copy what
+     * the user currently sees.
+     */
+    private static HttpRequestItem currentRequestState(HttpRequestItem treeItem) {
+        if (treeItem == null || treeItem.getId() == null || treeItem.getId().isBlank()) {
+            return treeItem;
+        }
+        return UiSingletonFactory.getExistingInstance(RequestEditorPanel.class)
+                .flatMap(editor -> editor.findOpenRequestState(treeItem.getId()))
+                .map(editorItem -> withCurrentExamples(editorItem, treeItem))
+                .orElse(treeItem);
+    }
+
+    private static HttpRequestItem withCurrentExamples(HttpRequestItem editorItem, HttpRequestItem treeItem) {
+        List<SavedResponse> treeExamples = treeItem.getResponse();
+        editorItem.setResponse(treeExamples == null ? new ArrayList<>() : new ArrayList<>(treeExamples));
+        return editorItem;
+    }
+
+    /**
      * 复制请求为cURL命令
      */
     public void copySelectedRequestAsCurl() {
         DefaultMutableTreeNode selectedNode = getSelectedNode();
         if (selectedNode == null) return;
 
-        HttpRequestItem item = CollectionTreeNodes.request(selectedNode).orElse(null);
+        HttpRequestItem item = currentRequestState(CollectionTreeNodes.request(selectedNode).orElse(null));
         if (item == null) return;
         try {
             PreparedRequest req = PreparedRequestFactory.build(item);
@@ -638,7 +661,8 @@ public class RequestTreeCoordinator {
 
         if (!CollectionTreeNodes.isGroup(selectedNode)) return;
 
-        DefaultMutableTreeNode copyNode = TreeNodeCloner.deepCopyGroupNode(selectedNode);
+        DefaultMutableTreeNode copyNode = TreeNodeCloner.deepCopyGroupNode(
+                selectedNode, RequestTreeCoordinator::currentRequestState);
         RequestGroup copiedGroup = CollectionTreeNodes.group(copyNode).orElse(null);
         if (copiedGroup == null) {
             return;

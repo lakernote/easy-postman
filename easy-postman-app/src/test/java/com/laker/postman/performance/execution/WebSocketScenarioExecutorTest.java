@@ -229,7 +229,7 @@ public class WebSocketScenarioExecutorTest {
 
     private static PerformanceRequestExecutionResult executeUntilMatchRead(String serverMessage, String filter) throws Exception {
         try (MockWebServer server = new MockWebServer()) {
-            server.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+            server.enqueue(new MockResponse().withWebSocketUpgrade(new ClosingWebSocketListener() {
                 @Override
                 public void onOpen(WebSocket webSocket, Response response) {
                     webSocket.send(serverMessage);

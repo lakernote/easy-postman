@@ -9,15 +9,20 @@ import java.util.Map;
 @UtilityClass
 public class ThemeTokenTestSupport {
     public static Map<String, Object> remember(String... keys) {
-        Map<String, Object> values = new HashMap<>();
+        Map<String, Object> overrides = new HashMap<>();
         for (String key : keys) {
-            values.put(key, UIManager.get(key));
+            // UIManager.get also reads look-and-feel defaults. Capture only the developer entry.
+            Object override = UIManager.put(key, null);
+            if (override != null) {
+                UIManager.put(key, override);
+            }
+            overrides.put(key, override);
         }
-        return values;
+        return overrides;
     }
 
-    public static void restore(Map<String, Object> values) {
-        for (Map.Entry<String, Object> entry : values.entrySet()) {
+    public static void restore(Map<String, Object> overrides) {
+        for (Map.Entry<String, Object> entry : overrides.entrySet()) {
             UIManager.put(entry.getKey(), entry.getValue());
         }
     }

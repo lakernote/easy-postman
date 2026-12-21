@@ -51,7 +51,7 @@ public class FunctionalRequestExecutorTest {
     }
 
     @Test
-    public void shouldKeepExistingFunctionalPostRequestErrorBehavior() {
+    public void shouldFailFunctionalRequestWhenPostScriptThrows() {
         HttpRequestItem item = new HttpRequestItem();
         item.setName("Broken post script");
         item.setMethod("GET");
@@ -68,9 +68,8 @@ public class FunctionalRequestExecutorTest {
         );
 
         assertEquals(result.getStatus(), "204");
-        assertSame(result.getAssertion(), AssertionResult.NO_TESTS);
-        assertNull(result.getErrorMessage());
-        assertTrue(result.getTestResults().isEmpty());
+        assertSame(result.getAssertion(), AssertionResult.FAIL);
+        assertTrue(result.getErrorMessage().contains("post script boom"));
     }
 
     @Test
@@ -147,16 +146,84 @@ public class FunctionalRequestExecutorTest {
         assertTrue(result.getResponse().body.contains("data: event-two"));
     }
 
+    @Test
+    public void shouldFailRequestWhoseResponseBodyWasCutOff() {
+        HttpRequestItem item = new HttpRequestItem();
+        item.setName("Truncated response");
+        item.setMethod("GET");
+        item.setUrl("https://example.test/truncated");
+        item.setPostscript("pm.test('status ok', function () { pm.response.to.have.status(200); });");
+        CapturingTransport transport = new CapturingTransport();
+        transport.code = 200;
+        transport.bodyIncomplete = true;
+
+        FunctionalRequestExecutionResult guiResult = new FunctionalRequestExecutor(null, transport).execute(
+                new RunnerRowData(item),
+                new ExecutionVariableContext(),
+                () -> true
+        );
+        FunctionalRequestExecutionResult cliResult = new FunctionalRequestExecutor(null, transport).executeEffective(
+                item, new ExecutionVariableContext(), () -> true, null, null, null, null);
+
+        for (FunctionalRequestExecutionResult result : java.util.List.of(guiResult, cliResult)) {
+            assertEquals(result.getStatus(), "200");
+            assertSame(result.getAssertion(), AssertionResult.FAIL);
+            assertEquals(result.getErrorMessage(), CapturingTransport.INCOMPLETE_BODY);
+        }
+    }
+
+    @Test
+    public void shouldNotCountPreScriptTimeAsRequestCost() {
+        String slowPreScript = "var started = Date.now(); while (Date.now() - started < 150) {}";
+        HttpRequestItem failedPreScript = new HttpRequestItem();
+        failedPreScript.setName("Pre-script failure");
+        failedPreScript.setMethod("GET");
+        failedPreScript.setUrl("https://example.test/never-sent");
+        failedPreScript.setPrescript(slowPreScript + " throw new Error('pre boom');");
+        CapturingTransport transport = new CapturingTransport();
+
+        FunctionalRequestExecutionResult notSent = new FunctionalRequestExecutor(null, transport).execute(
+                new RunnerRowData(failedPreScript), new ExecutionVariableContext(), () -> true);
+
+        assertEquals(notSent.getStatus(), FunctionalRequestExecutor.ERROR);
+        assertNull(transport.request);
+        assertEquals(notSent.getCost(), 0L);
+
+        HttpRequestItem transportFailure = new HttpRequestItem();
+        transportFailure.setName("Transport failure");
+        transportFailure.setMethod("GET");
+        transportFailure.setUrl("https://example.test/refused");
+        transportFailure.setPrescript(slowPreScript);
+        transport.failure = new java.io.IOException("connection refused");
+
+        FunctionalRequestExecutionResult failed = new FunctionalRequestExecutor(null, transport).execute(
+                new RunnerRowData(transportFailure), new ExecutionVariableContext(), () -> true);
+
+        assertEquals(failed.getStatus(), FunctionalRequestExecutor.ERROR);
+        assertTrue(failed.getCost() < 150L, "cost=" + failed.getCost());
+    }
+
     private static final class CapturingTransport implements HttpTransport {
+        private static final String INCOMPLETE_BODY = "[Response incomplete: unexpected end of stream]";
         private PreparedRequest request;
+        private int code = 204;
+        private boolean bodyIncomplete;
+        private java.io.IOException failure;
 
         @Override
-        public HttpResponse execute(PreparedRequest request, HttpExchangeOptions options) {
+        public HttpResponse execute(PreparedRequest request, HttpExchangeOptions options) throws java.io.IOException {
             this.request = request;
+            if (failure != null) {
+                throw failure;
+            }
             HttpResponse response = new HttpResponse();
-            response.code = 204;
+            response.code = code;
             response.costMs = 12L;
             response.headers = new LinkedHashMap<>();
+            if (bodyIncomplete) {
+                response.bodyIncomplete = true;
+                response.body = INCOMPLETE_BODY;
+            }
             return response;
         }
 

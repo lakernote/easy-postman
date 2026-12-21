@@ -7,6 +7,7 @@ import com.laker.postman.common.component.ToolWindowSurfaceStyle;
 import com.laker.postman.common.constants.ModernColors;
 import com.laker.postman.functional.model.AssertionResult;
 import com.laker.postman.functional.model.BatchExecutionHistory;
+import com.laker.postman.functional.model.FunctionalRunSummary;
 import com.laker.postman.functional.model.IterationResult;
 import com.laker.postman.functional.model.RequestResult;
 import com.laker.postman.common.component.HttpRequestDisplayMetadata;
@@ -550,7 +551,7 @@ public class ExecutionResultsPanel extends JPanel {
         @Override
         public String toString() {
             long passedCount = iteration.getRequestResults().stream()
-                    .filter(req -> AssertionResult.PASS.equals(req.getAssertion()))
+                    .filter(req -> !FunctionalRunSummary.isRequestFailed(req))
                     .count();
             return I18nUtil.getMessage(MessageKeys.FUNCTIONAL_ITERATION_PASSED_FORMAT,
                     iteration.getIterationIndex() + 1,
@@ -601,7 +602,7 @@ public class ExecutionResultsPanel extends JPanel {
         private void renderIterationNode(IterationNodeData iterationData, boolean selected) {
             IterationResult iteration = iterationData.iteration;
             boolean hasFailures = iteration.getRequestResults().stream()
-                    .anyMatch(req -> AssertionResult.FAIL.equals(req.getAssertion()));
+                    .anyMatch(FunctionalRunSummary::isRequestFailed);
             boolean hasTests = iteration.getRequestResults().stream()
                     .anyMatch(req -> !AssertionResult.NO_TESTS.equals(req.getAssertion()));
 
@@ -694,28 +695,12 @@ public class ExecutionResultsPanel extends JPanel {
     }
 
     private JPanel createStatsPanel() {
-        // 计算统计数据
-        int totalIterations = executionHistory.getIterations().size();
-        int totalRequests = executionHistory.getIterations().stream()
-                .mapToInt(iter -> iter.getRequestResults().size())
-                .sum();
-        long totalTime = executionHistory.getExecutionTime();
-        String skippedText = I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATUS_SKIPPED);
-        long passedTests = executionHistory.getIterations().stream()
-                .flatMap(iter -> iter.getRequestResults().stream())
-                .filter(req -> AssertionResult.PASS.equals(req.getAssertion()))
-                .count();
-        long failedTests = executionHistory.getIterations().stream()
-                .flatMap(iter -> iter.getRequestResults().stream())
-                .filter(req -> AssertionResult.FAIL.equals(req.getAssertion()) ||
-                        (req.getAssertion() != null &&
-                                !AssertionResult.PASS.equals(req.getAssertion()) &&
-                                !AssertionResult.NO_TESTS.equals(req.getAssertion()) &&
-                                !skippedText.equals(req.getStatus())))
-                .count();
-        long totalTestsWithAssertions = passedTests + failedTests;
-        double successRate = totalTestsWithAssertions > 0 ? (double) passedTests / totalTestsWithAssertions * 100 : 0;
-        long avgTime = totalRequests > 0 ? totalTime / totalRequests : 0;
+        FunctionalRunSummary summary = FunctionalRunSummary.of(executionHistory);
+        double successRate = summary.getSuccessRate();
+        String successRateText = summary.getRequests() > 0 ? String.format("%.1f%%", successRate) : "-";
+        Color successRateColor = summary.getRequests() == 0 ? null
+                : successRate >= 100 ? ModernColors.getSuccessDark()
+                : (successRate >= 80 ? ModernColors.getWarningDarker() : ModernColors.getErrorDark());
 
         // 使用 GridBagLayout 实现4列卡片，自适应宽度
         JPanel statsPanel = new JPanel(new GridBagLayout());
@@ -724,16 +709,19 @@ public class ExecutionResultsPanel extends JPanel {
 
         // 定义卡片数据：[数值, 标签, 颜色(null=主色)]
         Object[][] cards = {
-                {String.valueOf(totalIterations), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_ITERATIONS), null},
-                {String.valueOf(totalRequests), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_REQUESTS), null},
-                {String.format("%.1f%%", successRate), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_SUCCESS_RATE),
-                        successRate >= 100 ? ModernColors.getSuccessDark() : (successRate >= 80 ? ModernColors.getWarningDarker() : ModernColors.getErrorDark())},
-                {TimeDisplayUtil.formatElapsedTime(totalTime), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_TIME), null},
+                {String.valueOf(summary.getIterations()), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_ITERATIONS), null},
+                {String.valueOf(summary.getRequests()), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_REQUESTS), null},
+                {successRateText, I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_SUCCESS_RATE), successRateColor},
+                {TimeDisplayUtil.formatElapsedTime(summary.getTotalTimeMs()), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_TOTAL_TIME), null},
                 {formatTimestamp(executionHistory.getStartTime()), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_START_TIME), null},
-                {formatTimestamp(executionHistory.getEndTime()), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_END_TIME), null},
-                {avgTime + " ms", I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_AVERAGE_TIME), null},
-                {I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_STATUS_COMPLETED), I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_STATUS),
-                        ModernColors.getSuccessDark()},
+                {summary.isCompleted() ? formatTimestamp(executionHistory.getEndTime()) : "-",
+                        I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_END_TIME), null},
+                {summary.getAverageCostMs() + " ms", I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_AVERAGE_TIME), null},
+                {summary.isCompleted()
+                        ? I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_STATUS_COMPLETED)
+                        : I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_STATUS_RUNNING),
+                        I18nUtil.getMessage(MessageKeys.FUNCTIONAL_STATS_STATUS),
+                        summary.isCompleted() ? ModernColors.getSuccessDark() : null},
         };
 
         GridBagConstraints gbc = new GridBagConstraints();

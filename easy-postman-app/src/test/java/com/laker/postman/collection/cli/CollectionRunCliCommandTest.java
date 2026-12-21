@@ -270,6 +270,34 @@ public class CollectionRunCliCommandTest {
     }
 
     @Test
+    public void shouldFailAndBailWhenResponseBodyIsCutOff() throws Exception {
+        server = startServer(0);
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("{\"ok\":true,\"padding\":\"" + "x".repeat(4096) + "\"}")
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody("{\"ok\":true}"));
+        Path workspace = Files.createTempDirectory("easy-postman-collection-truncated-body-");
+        writeWorkspace(workspace, collection("Truncated",
+                requestNode(request("Cut off", baseUrl() + "/cut")),
+                requestNode(request("Never reached", baseUrl() + "/next"))));
+        Path reportPath = workspace.resolve("report.json");
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exitCode = command().run(new String[]{"collection", "run", workspace.toString(),
+                        "--bail", "--out", reportPath.toString()},
+                new PrintStream(stdout), new PrintStream(stderr));
+
+        assertEquals(exitCode, 1, stdout + "\n" + stderr);
+        JsonNode report = JsonUtil.readTree(Files.readString(reportPath, StandardCharsets.UTF_8));
+        assertEquals(report.get("status").asText(), "FAILED");
+        assertEquals(report.get("totalRequests").asInt(), 1);
+        assertFalse(report.get("requests").get(0).get("passed").asBoolean());
+        assertFalse(report.get("requests").get(0).get("error").asText().isBlank());
+    }
+
+    @Test
     public void shouldRejectUnknownResponseBodyMode() {
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         int exitCode = command().run(new String[]{"collection", "run", ".", "--response-body", "some"},

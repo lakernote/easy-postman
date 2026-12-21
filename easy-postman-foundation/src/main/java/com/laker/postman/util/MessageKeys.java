@@ -1555,6 +1555,7 @@ public final class MessageKeys {
     public static final String FUNCTIONAL_STATS_AVERAGE_TIME = "functional.stats.average_time";
     public static final String FUNCTIONAL_STATS_STATUS = "functional.stats.status";
     public static final String FUNCTIONAL_STATS_STATUS_COMPLETED = "functional.stats.status_completed";
+    public static final String FUNCTIONAL_STATS_STATUS_RUNNING = "functional.stats.status_running";
 
     // ============ 功能测试表格相关 ============
     public static final String FUNCTIONAL_TABLE_ITERATION = "functional.table.iteration";

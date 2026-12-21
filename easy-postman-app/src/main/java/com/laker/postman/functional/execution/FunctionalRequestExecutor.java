@@ -98,7 +98,6 @@ public final class FunctionalRequestExecutor {
             return FunctionalRequestExecutionResult.skipped();
         }
 
-        long start = System.currentTimeMillis();
         PreparedRequest request = applyActiveCollectionInheritance
                 ? PreparedRequestFactory.build(item)
                 : PreparedRequestFactory.buildWithoutInheritance(item);
@@ -136,11 +135,15 @@ public final class FunctionalRequestExecutor {
         boolean[] streamScriptsSucceeded = {true};
         String[] streamScriptError = {null};
         HttpResponse[] streamResponseRef = {null};
+        boolean requestSent = false;
+        long sendStartNanos = 0L;
 
         if (!preResult.isSuccess()) {
             errorMessage = preResult.getErrorMessage();
             status = ERROR;
         } else {
+            requestSent = true;
+            sendStartNanos = System.nanoTime();
             try {
                 response = httpTransport.execute(request, HttpExchangeOptions.builder()
                         .callback(new SseResponseCallback() {
@@ -183,6 +186,21 @@ public final class FunctionalRequestExecutor {
                     response.bodySize = streamResponseBody.toString().getBytes(StandardCharsets.UTF_8).length;
                 }
                 status = String.valueOf(response.code);
+                if (response.bodyIncomplete) {
+                    // Headers arrived but the body was cut off; the status code alone must not count as success.
+                    if (requestErrorConsumer != null) {
+                        requestErrorConsumer.accept(response.body);
+                    }
+                    return new FunctionalRequestExecutionResult(
+                            request,
+                            response,
+                            response.costMs,
+                            status,
+                            response.body,
+                            AssertionResult.FAIL,
+                            reportedTests(preResult, null, includePreRequestTests)
+                    );
+                }
                 postResult = response.isSse
                         ? ScriptExecutionResult.builder()
                         .success(streamScriptsSucceeded[0])
@@ -190,7 +208,7 @@ public final class FunctionalRequestExecutor {
                         .errorMessage(streamScriptError[0])
                         .build()
                         : pipeline.executePostScript(response);
-                if (collectionRunnerSemantics && !postResult.isSuccess()) {
+                if (!postResult.isSuccess()) {
                     assertion = AssertionResult.FAIL;
                     errorMessage = postResult.getErrorMessage();
                 } else if (includePreRequestTests
@@ -216,11 +234,11 @@ public final class FunctionalRequestExecutor {
             }
         }
 
-        long elapsedMs = System.currentTimeMillis() - start;
+        long sendElapsedMs = !requestSent ? 0L : (System.nanoTime() - sendStartNanos) / 1_000_000L;
         return new FunctionalRequestExecutionResult(
                 request,
                 response,
-                response == null ? elapsedMs : response.costMs,
+                response == null ? sendElapsedMs : response.costMs,
                 status,
                 errorMessage,
                 assertion,

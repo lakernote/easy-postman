@@ -47,7 +47,12 @@ public class BatchExecutionHistory {
     }
 
     public long getExecutionTime() {
-        return endTime - startTime;
+        long end = isCompleted() ? endTime : System.currentTimeMillis();
+        return Math.max(0L, end - startTime);
+    }
+
+    public boolean isCompleted() {
+        return endTime > 0L;
     }
 
     public long getStartTime() {

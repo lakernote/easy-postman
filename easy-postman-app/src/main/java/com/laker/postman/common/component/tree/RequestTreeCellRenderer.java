@@ -1,7 +1,6 @@
 package com.laker.postman.common.component.tree;
 
 import com.laker.postman.collection.model.RequestGroup;
-import com.laker.postman.request.model.RequestItemProtocolEnum;
 import com.laker.postman.request.model.SavedResponse;
 import com.laker.postman.request.model.HttpRequestItem;
 
@@ -12,14 +11,18 @@ import com.laker.postman.panel.collections.tree.CollectionTreePanel;
 import com.laker.postman.service.collections.CollectionTreeNodes;
 import com.laker.postman.common.component.HttpRequestDisplayMetadata;
 import com.laker.postman.service.setting.SettingManager;
+import com.laker.postman.util.FontsUtil;
 import com.laker.postman.util.IconUtil;
 
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import java.awt.*;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 自定义树节点渲染器，用于美化 JTree 的节点显示
@@ -29,6 +32,33 @@ import java.util.Date;
 public class RequestTreeCellRenderer extends DefaultTreeCellRenderer {
 
     private static final int ICON_SIZE = 18;
+    /**
+     * Swing's HTML renderer scales CSS px sizes by this factor; kept so text sizes match the former HTML labels.
+     */
+    private static final float HTML_PX_SCALE = 1.3f;
+
+    /**
+     * A run of text with its own font and color; a null color means the label foreground (selection aware).
+     */
+    record TextSegment(String text, Font font, Color color) {
+    }
+
+    /**
+     * Text of the current row, painted directly: this renderer runs for every visible row on every repaint,
+     * and an HTML label would be parsed into a new document each time.
+     */
+    private transient List<TextSegment> segments = List.of();
+
+    private transient Icon collectionIcon;
+    private transient Icon groupIcon;
+    private transient Icon savedResponseIcon;
+    private transient Border borderBeforeHover;
+    private transient Border hoverBorder;
+
+    public RequestTreeCellRenderer() {
+        // Node names are user input and must stay literal even when they start with <html>.
+        putClientProperty("html.disable", Boolean.TRUE);
+    }
 
     /**
      * 当前鼠标悬浮的行号，-1 表示无悬浮；由外部（MouseMotionListener）更新
@@ -88,6 +118,8 @@ public class RequestTreeCellRenderer extends DefaultTreeCellRenderer {
     public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded,
                                                   boolean leaf, int row, boolean hasFocus) {
         super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
+        segments = List.of();
+        clearHoverPadding();
 
         showAddButton = false;
         showMoreButton = false;
@@ -115,28 +147,32 @@ public class RequestTreeCellRenderer extends DefaultTreeCellRenderer {
                 CollectionTreePanel.ROOT.equals(String.valueOf(p.getUserObject()));
         boolean isHover = (row == hoveredRow);
 
-        if (isRootLevel) {
-            setIcon(new FlatSVGIcon("icons/collection.svg", ICON_SIZE, ICON_SIZE));
-
-        } else {
-            setIcon(new FlatSVGIcon("icons/group.svg", ICON_SIZE, ICON_SIZE));
-        }
-
-        if (isHover) {
-            // hover 时用纯文本，JLabel 能自动省略超长文字
-            setText(groupName);
-        } else {
-            String nameColor = toHex(ModernColors.getTextPrimary());
-            setText("<html><nobr><span style='color:" + nameColor + "'>"
-                    + escapeHtml(groupName) + "</span></nobr></html>");
-        }
+        setIcon(isRootLevel ? getCollectionIcon() : getGroupIcon());
+        setSegments(List.of(new TextSegment(textOrEmpty(groupName), getFont(), ModernColors.getTextPrimary())));
 
         if (isHover) {
             showAddButton = true;
             showMoreButton = true;
-            // 右侧加 padding，JLabel 省略号截断超长文字，为两个图标留出空间
-            setBorder(BorderFactory.createEmptyBorder(0, 0, 0, BUTTONS_RESERVED_WIDTH));
+            applyHoverPadding();
         }
+    }
+
+    /**
+     * Reserves room on the right for the two hover icons; overlong names are truncated before them.
+     */
+    private void applyHoverPadding() {
+        Insets insets = getInsets();
+        borderBeforeHover = getBorder();
+        hoverBorder = BorderFactory.createEmptyBorder(
+                insets.top, insets.left, insets.bottom, insets.right + BUTTONS_RESERVED_WIDTH);
+        setBorder(hoverBorder);
+    }
+
+    private void clearHoverPadding() {
+        if (hoverBorder != null && getBorder() == hoverBorder) {
+            setBorder(borderBeforeHover);
+        }
+        hoverBorder = null;
     }
 
     /**
@@ -146,7 +182,11 @@ public class RequestTreeCellRenderer extends DefaultTreeCellRenderer {
      */
     @Override
     protected void paintComponent(Graphics g) {
-        super.paintComponent(g);
+        if (segments.isEmpty()) {
+            super.paintComponent(g);
+            return;
+        }
+        paintSegments(g);
         if (!showAddButton && !showMoreButton) return;
 
         int w = getWidth();
@@ -169,83 +209,153 @@ public class RequestTreeCellRenderer extends DefaultTreeCellRenderer {
         }
     }
 
+    void paintSegments(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            FontsUtil.applyTextRenderingHints(g2);
+            Insets insets = getInsets();
+            int contentHeight = getHeight() - insets.top - insets.bottom;
+            int x = insets.left;
+            Icon icon = getIcon();
+            if (icon != null) {
+                icon.paintIcon(this, g2, x, insets.top + (contentHeight - icon.getIconHeight()) / 2);
+                x += icon.getIconWidth() + getIconTextGap();
+            }
+
+            int ascent = 0;
+            int descent = 0;
+            for (TextSegment segment : segments) {
+                FontMetrics metrics = getFontMetrics(segment.font());
+                ascent = Math.max(ascent, metrics.getAscent());
+                descent = Math.max(descent, metrics.getDescent());
+            }
+            int baseline = insets.top + (contentHeight - ascent - descent) / 2 + ascent;
+            int right = getWidth() - insets.right;
+            for (TextSegment segment : segments) {
+                FontMetrics metrics = getFontMetrics(segment.font());
+                String visible = truncate(segment.text(), metrics, right - x);
+                g2.setFont(segment.font());
+                g2.setColor(segment.color() == null ? getForeground() : segment.color());
+                g2.drawString(visible, x, baseline);
+                if (!visible.equals(segment.text())) {
+                    break;
+                }
+                x += metrics.stringWidth(visible);
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    private static String truncate(String text, FontMetrics metrics, int width) {
+        if (width <= 0) {
+            return "";
+        }
+        return SwingUtilities.layoutCompoundLabel(metrics, text, null, CENTER, LEFT, CENTER, LEFT,
+                new Rectangle(0, 0, width, metrics.getHeight()), new Rectangle(), new Rectangle(), 0);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        if (segments == null || segments.isEmpty()) {
+            return super.getPreferredSize();
+        }
+        int width = 0;
+        int height = 0;
+        for (TextSegment segment : segments) {
+            FontMetrics metrics = getFontMetrics(segment.font());
+            width += metrics.stringWidth(segment.text());
+            height = Math.max(height, metrics.getHeight());
+        }
+        Icon icon = getIcon();
+        if (icon != null) {
+            width += icon.getIconWidth() + getIconTextGap();
+            height = Math.max(height, icon.getIconHeight());
+        }
+        Insets insets = getInsets();
+        // Same 3px slack as DefaultTreeCellRenderer.
+        return new Dimension(width + insets.left + insets.right + 3, height + insets.top + insets.bottom);
+    }
+
+    List<TextSegment> textSegments() {
+        return segments;
+    }
+
+    private void setSegments(List<TextSegment> newSegments) {
+        segments = newSegments;
+        setText(newSegments.stream().map(TextSegment::text).collect(Collectors.joining()));
+    }
+
     private void applyRequestRendering(HttpRequestItem item) {
         String method = item.getMethod();
-        String name = item.getName();
-        RequestItemProtocolEnum protocol = item.getProtocol();
-        String methodColor = HttpRequestDisplayMetadata.methodColorHex(method);
-
-        if (protocol.isWebSocketProtocol()) {
+        Color methodColor;
+        if (item.getProtocol().isWebSocketProtocol()) {
             method = "WS";
-            methodColor = HttpRequestDisplayMetadata.protocolColorHex(method);
+            methodColor = HttpRequestDisplayMetadata.protocolColor(method);
         } else {
+            methodColor = HttpRequestDisplayMetadata.methodColor(method);
             method = HttpRequestDisplayMetadata.methodLabel(method);
         }
-        setText(buildStyledText(method, methodColor, name));
+        int baseFontSize = SettingManager.getUiFontSize();
+        setSegments(List.of(
+                new TextSegment(method, scaledFont(Math.max(7, baseFontSize - 5)), methodColor),
+                space(),
+                new TextSegment(textOrEmpty(item.getName()), scaledFont(Math.max(8, baseFontSize - 4)), null)
+        ));
     }
 
     private void applySavedResponseRendering(SavedResponse savedResponse) {
-        setIcon(IconUtil.createThemed("icons/save-response.svg", IconUtil.SIZE_LARGE, IconUtil.SIZE_LARGE));
-        String name = savedResponse.getName();
+        setIcon(getSavedResponseIcon());
         int code = savedResponse.getCode();
-        long timestamp = savedResponse.getTimestamp();
-        String timeStr = new SimpleDateFormat("MM-dd HH:mm:ss").format(new Date(timestamp));
-        String statusColor = getStatusColor(code);
-        setText(buildSavedResponseText(name, code, timeStr, statusColor));
-    }
-
-    private static String getStatusColor(int code) {
-        if (code >= 200 && code < 300) return ModernColors.toHtmlColor(ModernColors.getSuccess());
-        else if (code >= 300 && code < 400) return ModernColors.toHtmlColor(ModernColors.getInfo());
-        else if (code >= 400 && code < 500) return ModernColors.toHtmlColor(ModernColors.getWarning());
-        else if (code >= 500) return ModernColors.toHtmlColor(ModernColors.getError());
-        return ModernColors.toHtmlColor(ModernColors.getNeutral());
-    }
-
-    private static String toHex(Color color) {
-        return ModernColors.toHtmlColor(color);
-    }
-
-    private static String buildSavedResponseText(String name, int code, String timeStr, String statusColor) {
-        String safeName = name == null ? "" : escapeHtml(name);
+        String timeStr = new SimpleDateFormat("MM-dd HH:mm:ss").format(new Date(savedResponse.getTimestamp()));
         int baseFontSize = SettingManager.getUiFontSize();
-        int nameFontSize = Math.max(8, baseFontSize - 4);
-        int statusFontSize = Math.max(7, baseFontSize - 5);
-        int timeFontSize = Math.max(7, baseFontSize - 6);
-        return "<html><nobr>"
-                + "<span style='font-size:" + nameFontSize + "px'>" + safeName + "</span> "
-                + "<span style='color:" + statusColor + ";font-size:" + statusFontSize + "px'>" + code + "</span> "
-                + "<span style='color:" + ModernColors.toHtmlColor(ModernColors.getTextHint()) + ";font-size:"
-                + timeFontSize + "px'>" + timeStr + "</span>"
-                + "</nobr></html>";
+        setSegments(List.of(
+                new TextSegment(textOrEmpty(savedResponse.getName()), scaledFont(Math.max(8, baseFontSize - 4)), null),
+                space(),
+                new TextSegment(String.valueOf(code), scaledFont(Math.max(7, baseFontSize - 5)), getStatusColor(code)),
+                space(),
+                new TextSegment(timeStr, scaledFont(Math.max(7, baseFontSize - 6)), ModernColors.getTextHint())
+        ));
     }
 
-    private static String buildStyledText(String method, String methodColor, String name) {
-        String safeMethod = method == null ? "" : escapeHtml(method);
-        String safeName = name == null ? "" : escapeHtml(name);
-        String color = methodColor == null ? ModernColors.toHtmlColor(ModernColors.getTextPrimary()) : methodColor;
-        int baseFontSize = SettingManager.getUiFontSize();
-        int methodFontSize = Math.max(7, baseFontSize - 5);
-        int nameFontSize = Math.max(8, baseFontSize - 4);
-        return "<html><nobr>"
-                + "<span style='color:" + color + ";font-size:" + methodFontSize + "px'>" + safeMethod + "</span> "
-                + "<span style='font-size:" + nameFontSize + "px'>" + safeName + "</span>"
-                + "</nobr></html>";
+    private TextSegment space() {
+        return new TextSegment(" ", getFont(), null);
     }
 
-    private static String escapeHtml(String s) {
-        if (s == null) return null;
-        StringBuilder out = new StringBuilder(Math.max(16, s.length()));
-        for (char c : s.toCharArray()) {
-            switch (c) {
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '&' -> out.append("&amp;");
-                case '"' -> out.append("&quot;");
-                case '\'' -> out.append("&#39;");
-                default -> out.append(c);
-            }
+    private Font scaledFont(int htmlPx) {
+        return getFont().deriveFont((float) Math.round(htmlPx * HTML_PX_SCALE));
+    }
+
+    private static String textOrEmpty(String text) {
+        return text == null ? "" : text;
+    }
+
+    private Icon getCollectionIcon() {
+        if (collectionIcon == null) {
+            collectionIcon = new FlatSVGIcon("icons/collection.svg", ICON_SIZE, ICON_SIZE);
         }
-        return out.toString();
+        return collectionIcon;
+    }
+
+    private Icon getGroupIcon() {
+        if (groupIcon == null) {
+            groupIcon = new FlatSVGIcon("icons/group.svg", ICON_SIZE, ICON_SIZE);
+        }
+        return groupIcon;
+    }
+
+    private Icon getSavedResponseIcon() {
+        if (savedResponseIcon == null) {
+            savedResponseIcon = IconUtil.createThemed("icons/save-response.svg", IconUtil.SIZE_LARGE, IconUtil.SIZE_LARGE);
+        }
+        return savedResponseIcon;
+    }
+
+    private static Color getStatusColor(int code) {
+        if (code >= 200 && code < 300) return ModernColors.getSuccess();
+        else if (code >= 300 && code < 400) return ModernColors.getInfo();
+        else if (code >= 400 && code < 500) return ModernColors.getWarning();
+        else if (code >= 500) return ModernColors.getError();
+        return ModernColors.getNeutral();
     }
 }

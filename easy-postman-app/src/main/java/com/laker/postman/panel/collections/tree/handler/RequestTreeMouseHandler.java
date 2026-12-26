@@ -17,6 +17,7 @@ import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
+import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -97,8 +98,22 @@ public class RequestTreeMouseHandler extends MouseAdapter {
     private void updateHoveredRow(int row) {
         TreeCellRenderer renderer = requestTree.getCellRenderer();
         if (renderer instanceof RequestTreeCellRenderer r) {
+            int previousRow = r.getHoveredRow();
+            if (row == previousRow) {
+                return;
+            }
             r.setHoveredRow(row);
-            requestTree.repaint();
+            // Mouse moves are frequent: repaint only the rows whose hover state changed, not the whole tree.
+            repaintRow(previousRow);
+            repaintRow(row);
+        }
+    }
+
+    private void repaintRow(int row) {
+        Rectangle bounds = requestTree.getRowBounds(row);
+        if (bounds != null) {
+            // The hover background spans the full tree width, not just the cell.
+            requestTree.repaint(0, bounds.y, requestTree.getWidth(), bounds.height);
         }
     }
 

@@ -510,6 +510,29 @@ public class PerformanceTrendPanelTest extends AbstractSwingUiTest {
     }
 
     @Test
+    public void zoomingFarOutShouldKeepTimeTickCountBounded() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            PerformanceTrendPanel panel = UiSingletonFactory.getInstance(PerformanceTrendPanel.class);
+            panel.clearTrendDataset();
+            ChartPanel chartPanel = findFirst(panel, ChartPanel.class);
+            DateAxis axis = (DateAxis) chartPanel.getChart().getXYPlot().getDomainAxis();
+            double initialLength = axis.getRange().getLength();
+
+            // Same operation as one mouse-wheel step; a trackpad swipe sends dozens of them.
+            for (int step = 0; step < 300; step++) {
+                axis.resizeRange(1.1, axis.getRange().getCentralValue());
+                double ticks = axis.getRange().getLength() / axis.getTickUnit().getSize();
+                assertTrue(ticks <= 10, "step " + step + " would draw " + ticks + " ticks");
+            }
+            assertTrue(axis.getRange().getLength() > initialLength, "zooming out should still work");
+
+            panel.clearTrendDataset();
+            assertEquals(axis.getRange().getLength(), initialLength, 1.0);
+            assertEquals(axis.getTickUnit().getMultiple(), 10);
+        });
+    }
+
+    @Test
     public void clearTrendDatasetShouldResetDomainAxisForAllProtocolTrendCharts() throws Exception {
         PerformanceTrendPanel panel = UiSingletonFactory.getInstance(PerformanceTrendPanel.class);
         panel.clearTrendDataset();

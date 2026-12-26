@@ -344,7 +344,7 @@ public class PerformanceTrendPanel extends UiSingletonPanel implements Performan
         plot.setRangeGridlinePaint(PerformanceTrendTheme.gridLine());
         plot.setOutlinePaint(PerformanceTrendTheme.chartBorder());
 
-        DateAxis dateAxis = new DateAxis(I18nUtil.getMessage(MessageKeys.PERFORMANCE_TREND_TIME));
+        DateAxis dateAxis = new PerformanceTrendDateAxis(I18nUtil.getMessage(MessageKeys.PERFORMANCE_TREND_TIME));
         PerformanceTrendAxisConfigurer.configureTimeAxis(dateAxis, EMPTY_DOMAIN_WINDOW_MS);
         dateAxis.setTickLabelFont(FontsUtil.getDefaultFont(Font.PLAIN));
         dateAxis.setLabelFont(FontsUtil.getDefaultFont(Font.PLAIN));

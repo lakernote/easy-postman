@@ -98,6 +98,15 @@ public class PerformanceTrendAxisConfigurerTest {
     }
 
     @Test
+    public void timeAxisShouldWidenDayTicksForMultiWeekRanges() {
+        long day = 24 * 60 * 60_000L;
+
+        assertEquals(PerformanceTrendAxisConfigurer.selectTimeTickUnit(8 * day).getMultiple(), 1);
+        assertEquals(PerformanceTrendAxisConfigurer.selectTimeTickUnit(80 * day).getUnitType(), DateTickUnitType.DAY);
+        assertEquals(PerformanceTrendAxisConfigurer.selectTimeTickUnit(80 * day).getMultiple(), 10);
+    }
+
+    @Test
     public void timeAxisShouldReserveSmallRightPaddingWithoutCreatingLargeBlankTail() {
         assertEquals(PerformanceTrendAxisConfigurer.domainRightPaddingMs(50_000L), 1_250L);
         assertEquals(PerformanceTrendAxisConfigurer.domainRightPaddingMs(12 * 60 * 60_000L), 1_080_000L);

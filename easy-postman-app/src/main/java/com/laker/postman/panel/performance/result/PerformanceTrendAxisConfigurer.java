@@ -5,6 +5,7 @@ import org.jfree.chart.axis.DateAxis;
 import org.jfree.chart.axis.DateTickUnit;
 import org.jfree.chart.axis.DateTickUnitType;
 import org.jfree.chart.axis.NumberAxis;
+import org.jfree.data.Range;
 import org.jfree.data.RangeType;
 
 import java.text.SimpleDateFormat;
@@ -18,6 +19,7 @@ class PerformanceTrendAxisConfigurer {
     private static final long MINUTE_MS = 60 * SECOND_MS;
     private static final long HOUR_MS = 60 * MINUTE_MS;
     private static final long DAY_MS = 24 * HOUR_MS;
+    private static final long MAX_VISIBLE_DURATION_MS = 366 * DAY_MS;
     private static final String WALL_CLOCK_TIME_WITH_SECONDS_PATTERN = "HH:mm:ss";
     private static final String WALL_CLOCK_TIME_WITH_MINUTES_PATTERN = "HH:mm";
     private static final String WALL_CLOCK_DATE_TIME_PATTERN = "MM-dd HH:mm";
@@ -79,7 +81,21 @@ class PerformanceTrendAxisConfigurer {
                 return candidate.toDateTickUnit(selectTimeFormatPattern(durationMs));
             }
         }
-        return new DateTickUnit(DateTickUnitType.DAY, 1, new SimpleDateFormat(WALL_CLOCK_DATE_TIME_PATTERN));
+        // Beyond the candidates, widen the unit with the range so the tick count stays bounded.
+        int days = (int) Math.min(Integer.MAX_VALUE,
+                Math.ceil(durationMs / (double) ((MAX_TIME_TICK_LABELS - 1) * DAY_MS)));
+        return new DateTickUnit(DateTickUnitType.DAY, days, new SimpleDateFormat(WALL_CLOCK_DATE_TIME_PATTERN));
+    }
+
+    /**
+     * Caps how far the time axis can be zoomed out, keeping the current center.
+     */
+    Range limitTimeRange(Range range) {
+        if (range.getLength() <= MAX_VISIBLE_DURATION_MS) {
+            return range;
+        }
+        double center = range.getCentralValue();
+        return new Range(center - MAX_VISIBLE_DURATION_MS / 2.0, center + MAX_VISIBLE_DURATION_MS / 2.0);
     }
 
     long domainRightPaddingMs(long visibleDurationMs) {
